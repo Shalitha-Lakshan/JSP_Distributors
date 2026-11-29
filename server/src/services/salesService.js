@@ -315,33 +315,79 @@ const createSaleFromPayload = async ({
   });
 
   if (returns.length > 0) {
-    const returnItems = returns.map((item) => ({
-      productId: item.productId,
-      itemCode: item.itemCode,
-      itemName: item.itemName,
-      quantity: item.quantity,
-      returnPrice: item.returnPrice,
-      returnTotal: item.returnTotal || (item.quantity * item.returnPrice),
-      condition: item.condition || "resellable",
-      reason: item.reason || "POS return",
-      originalInvoiceNo: item.originalInvoiceNo || sale.invoiceNo,
-      status: "pending",
-      inspectionStatus: "pending_inspection",
-      approvedResellableQty: 0,
-      rejectedQty: 0
-    }));
+    let resolvedOrderNo = null;
+    if (orderId) {
+      try {
+        const Order = require("../models/Order");
+        const ord = await Order.findById(orderId).select("orderNo");
+        if (ord) resolvedOrderNo = ord.orderNo;
+      } catch {}
+    }
 
-    await Return.create({
-      saleId: sale._id,
-      invoiceNo: sale.invoiceNo,
-      customer,
-      cashier: cashierId,
-      tripId: sale.tripId,
-      items: returnItems,
-      returnTotal,
-      status: "pending",
-      inspectionStatus: "pending_inspection"
-    });
+    // Segregate returns that were already collected during booking vs newly collected returns
+    const existingBookingReturnIds = new Set();
+    const newReturnItems = [];
+    let newReturnTotal = 0;
+
+    for (const item of returns) {
+      if (item.returnId) {
+        existingBookingReturnIds.add(item.returnId.toString());
+      } else {
+        const lineTotal = item.returnTotal || (item.quantity * item.returnPrice);
+        newReturnTotal += lineTotal;
+        newReturnItems.push({
+          productId: item.productId,
+          itemCode: item.itemCode,
+          itemName: item.itemName,
+          quantity: item.quantity,
+          returnPrice: item.returnPrice,
+          returnTotal: lineTotal,
+          condition: item.condition || "resellable",
+          reason: item.reason || (orderId ? "Delivered market return" : "POS return"),
+          originalInvoiceNo: item.originalInvoiceNo || (resolvedOrderNo ? `Order #${resolvedOrderNo}` : sale.invoiceNo),
+          status: "pending",
+          inspectionStatus: "pending_inspection",
+          approvedResellableQty: 0,
+          rejectedQty: 0
+        });
+      }
+    }
+
+    // Link already-collected booking returns to this sale invoice without duplicating the Return document
+    if (existingBookingReturnIds.size > 0) {
+      for (const retId of existingBookingReturnIds) {
+        await Return.findByIdAndUpdate(retId, {
+          saleId: sale._id,
+          financialAdjustmentRef: sale.invoiceNo,
+          financialAdjustmentStatus: "applied",
+          ...(resolvedOrderNo ? { orderNo: resolvedOrderNo } : {}),
+          ...(orderId ? { orderId } : {})
+        });
+      }
+    }
+
+    // Only create a new Return document if there are newly collected returns at delivery or direct POS
+    if (newReturnItems.length > 0) {
+      await Return.create({
+        saleId: sale._id,
+        orderId: orderId || undefined,
+        orderNo: resolvedOrderNo || undefined,
+        returnSource: orderId ? "delivery" : "direct",
+        collectionStatus: "collected",
+        collectedAt: new Date(),
+        invoiceNo: sale.invoiceNo,
+        customer,
+        cashier: cashierId,
+        tripId: sale.tripId,
+        items: newReturnItems,
+        returnTotal: newReturnTotal,
+        status: "pending",
+        handoverStatus: "pending_handover",
+        inspectionStatus: "pending_inspection",
+        financialAdjustmentRef: sale.invoiceNo,
+        financialAdjustmentStatus: "applied"
+      });
+    }
   }
 
   await sale.populate([

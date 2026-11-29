@@ -41,7 +41,15 @@ const returnItemSchema = new mongoose.Schema(
       default: "resellable"
     },
     originalInvoiceNo: { type: String, trim: true },
-    reason: { type: String, trim: true }
+    reason: { type: String, trim: true },
+    collectionStatus: {
+      type: String,
+      enum: ["proposed", "collected", "voided"],
+      default: "proposed"
+    },
+    collectionConfirmed: { type: Boolean, default: false },
+    returnId: { type: mongoose.Schema.Types.ObjectId, ref: "Return" },
+    collectedAt: { type: Date }
   },
   { _id: false }
 );
@@ -53,6 +61,7 @@ const orderSchema = new mongoose.Schema(
     cashier: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     items: { type: [orderItemSchema], default: [] },
     returns: { type: [returnItemSchema], default: [] },
+    returnItems: { type: [returnItemSchema], default: [] },
     orderTotal: { type: Number, required: true, min: 0 },
     returnTotal: { type: Number, default: 0, min: 0 },
     discount: { type: Number, default: 0, min: 0 },

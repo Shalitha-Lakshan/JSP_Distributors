@@ -297,6 +297,7 @@ export default function ReturnsScreen() {
     onSuccess: async () => {
       // Invalidate relevant queries
       await queryClient.invalidateQueries({ queryKey: ["returns"] });
+      await queryClient.invalidateQueries({ queryKey: ["active-trip-returns"] });
       await queryClient.invalidateQueries({ queryKey: ["eligible-invoices"] });
       await queryClient.invalidateQueries({ queryKey: ["daily-closing"] });
       await queryClient.invalidateQueries({ queryKey: ["active-trip"] });

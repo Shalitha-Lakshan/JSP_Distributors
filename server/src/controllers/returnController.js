@@ -207,8 +207,8 @@ exports.createCustomerReturn = async (req, res) => {
     let activeTrip = null;
     if (req.user?.role === "rep") {
       activeTrip = await TripSession.findOne({
-        rep: req.user._id,
-        status: "active"
+        status: "active",
+        $or: [{ rep: req.user._id }, { salesRep: req.user._id }]
       });
       if (!activeTrip) {
         return res.status(400).json({
@@ -345,10 +345,16 @@ exports.createCustomerReturn = async (req, res) => {
       customer: customer._id,
       cashier: req.user._id,
       tripId: activeTrip?._id,
+      returnSource: "direct",
+      collectionStatus: "collected",
+      collectedAt: new Date(),
       items: validatedItems,
       returnTotal: Math.round(totalReturnAmount * 100) / 100,
       status: "pending",
-      inspectionStatus: "pending_inspection"
+      handoverStatus: "pending_handover",
+      inspectionStatus: "pending_inspection",
+      financialAdjustmentRef: sale.invoiceNo,
+      financialAdjustmentStatus: "applied"
     });
 
     const populated = await Return.findById(newReturn._id)
@@ -424,6 +430,172 @@ exports.getEligibleInvoices = async (req, res) => {
 };
 
 /**
+ * Authoritative Single Source of Truth for Active Trip Returns
+ * GET /api/trips/active/returns
+ * GET /api/returns/active-trip
+ */
+exports.getActiveTripReturns = async (req, res) => {
+  try {
+    const userId = req.user?._id || req.user?.id;
+    if (!userId) {
+      return res.status(401).json({ message: "Authentication required." });
+    }
+
+    // 1. Resolve authoritative Active Trip for the authenticated user
+    let activeTrip = null;
+    if (req.user.role === "rep") {
+      activeTrip = await TripSession.findOne({
+        status: "active",
+        $or: [{ rep: userId }, { salesRep: userId }]
+      });
+    } else {
+      if (req.query.tripId) {
+        activeTrip = await TripSession.findById(req.query.tripId);
+      } else {
+        activeTrip = await TripSession.findOne({ status: "active" });
+      }
+    }
+
+    // 2. If NO active trip exists: return clean null-trip contract (NEVER fail or crash)
+    if (!activeTrip) {
+      return res.json({
+        hasActiveTrip: false,
+        trip: null,
+        tripId: null,
+        summary: {
+          collectedUnits: 0,
+          totalReturnValue: 0,
+          pendingHandoverUnits: 0,
+          handedOverUnits: 0
+        },
+        returns: []
+      });
+    }
+
+    // 3. Resolve all related sales and orders for this trip session to guarantee provenance
+    const tripSales = await Sale.find({ tripId: activeTrip._id }).select("_id orderId");
+    const tripSaleIds = tripSales.map((s) => s._id);
+    const tripOrderIds = tripSales.map((s) => s.orderId).filter(Boolean);
+    const bookedOrderIds = Array.isArray(activeTrip.ordersBooked) ? activeTrip.ordersBooked : [];
+    const allTripOrderIds = Array.from(new Set([...tripOrderIds.map(String), ...bookedOrderIds.map(String)]));
+
+    // 4. Construct authoritative MongoDB filter
+    const tripConditions = [{ tripId: activeTrip._id }];
+    if (tripSaleIds.length > 0) tripConditions.push({ saleId: { $in: tripSaleIds } });
+    if (allTripOrderIds.length > 0) tripConditions.push({ orderId: { $in: allTripOrderIds } });
+
+    const filter = {
+      $and: [
+        { $or: tripConditions },
+        { collectionStatus: { $ne: "voided" } },
+        { status: { $ne: "voided" } }
+      ]
+    };
+
+    if (req.user.role === "rep") {
+      filter.$and.push({
+        $or: [
+          { cashier: userId },
+          { cashier: { $exists: false } },
+          { cashier: null }
+        ]
+      });
+    }
+
+    // 5. Query matching returns populated with customer, product, and order details
+    const returnsDocs = await Return.find(filter)
+      .sort({ createdAt: -1 })
+      .populate("customer", "name phone address customerType code")
+      .populate("cashier", "name")
+      .populate("tripId", "tripNo route")
+      .populate("orderId", "orderNo orderStatus netTotal")
+      .populate({
+        path: "saleId",
+        select: "invoiceNo orderId tripId netTotal",
+        populate: { path: "orderId", select: "orderNo orderStatus" }
+      })
+      .populate("items.productId", "displayName itemCode supplier currentBillingPrice currentSellingPrice");
+
+    // 6. Normalize and deduplicate by Return ID
+    const uniqueReturnsMap = new Map();
+    let totalUnits = 0;
+    let totalValue = 0;
+    let pendingHandoverUnits = 0;
+    let handedOverUnits = 0;
+
+    for (const doc of returnsDocs) {
+      const ret = doc.toObject();
+      const retIdStr = ret._id.toString();
+      if (uniqueReturnsMap.has(retIdStr)) continue;
+
+      if (!ret.tripId) ret.tripId = activeTrip._id;
+      if (!ret.orderNo) {
+        ret.orderNo = ret.orderId?.orderNo || ret.saleId?.orderId?.orderNo;
+      }
+      if (!ret.orderId && ret.saleId?.orderId) {
+        ret.orderId = ret.saleId.orderId;
+      }
+      if (!ret.returnSource) {
+        ret.returnSource = ret.orderId && !ret.saleId ? "booking" : (ret.saleId ? "delivery" : "direct");
+      }
+      if (!ret.collectionStatus) {
+        ret.collectionStatus = "collected";
+      }
+
+      const slipTotal = Number(ret.returnTotal) || 0;
+      totalValue += slipTotal;
+
+      let slipUnits = 0;
+      (ret.items || []).forEach((item) => {
+        const qty = Number(item.quantity) || 0;
+        slipUnits += qty;
+      });
+      totalUnits += slipUnits;
+
+      if (ret.handoverStatus === "received") {
+        handedOverUnits += slipUnits;
+      } else {
+        pendingHandoverUnits += slipUnits;
+      }
+
+      const firstItem = ret.items?.[0] || {};
+      ret.id = ret._id;
+      ret.source = ret.returnSource;
+      ret.warehouseStatus = ret.handoverStatus || "pending_handover";
+      ret.itemCode = firstItem.itemCode || (ret.items?.length > 1 ? `${ret.items.length} Items` : "N/A");
+      ret.productName = firstItem.itemName || firstItem.productName || firstItem.productId?.displayName || "Returned Product";
+      ret.quantity = slipUnits;
+      ret.returnUnitPrice = firstItem.returnPrice || (slipUnits > 0 ? slipTotal / slipUnits : 0);
+
+      uniqueReturnsMap.set(retIdStr, ret);
+    }
+
+    const normalizedReturns = Array.from(uniqueReturnsMap.values());
+
+    return res.json({
+      hasActiveTrip: true,
+      trip: {
+        id: activeTrip._id,
+        tripNo: activeTrip.tripNo,
+        route: activeTrip.route
+      },
+      tripId: activeTrip.tripNo,
+      summary: {
+        collectedUnits: totalUnits,
+        totalReturnValue: Math.round(totalValue * 100) / 100,
+        pendingHandoverUnits,
+        handedOverUnits
+      },
+      returns: normalizedReturns
+    });
+  } catch (err) {
+    return res.status(500).json({
+      message: err.message || "Failed to retrieve active trip returns."
+    });
+  }
+};
+
+/**
  * List returns with filters (for rep history or manager view)
  * GET /api/returns
  */
@@ -436,35 +608,72 @@ exports.getCustomerReturns = async (req, res) => {
       startDate,
       endDate,
       invoiceNo,
+      orderNo,
+      source,
+      returnSource,
       tripId,
       handoverStatus,
       inspectionStatus,
       search,
       allReps
     } = req.query;
-    const filter = {};
 
-    if (customerId) {
-      filter.customer = customerId;
+    let repActiveTrip = null;
+    if (req.user?.role === "rep") {
+      repActiveTrip = await TripSession.findOne({
+        status: "active",
+        $or: [{ rep: req.user._id }, { salesRep: req.user._id }]
+      });
+
+      if (!repActiveTrip) {
+        return res.json([]);
+      }
+
+      if (tripId && tripId.toString() !== repActiveTrip._id.toString()) {
+        return res.status(403).json({
+          message: "Unauthorized: Sales Representatives can only access returns from their currently active trip."
+        });
+      }
     }
-    if (invoiceNo) {
-      filter.invoiceNo = new RegExp(invoiceNo, "i");
+
+    const filter = {};
+    if (customerId) filter.customer = customerId;
+    if (invoiceNo) filter.invoiceNo = new RegExp(invoiceNo, "i");
+    if (orderNo) filter.orderNo = new RegExp(orderNo, "i");
+    if (status) filter.status = status;
+    if (condition && condition !== "all") filter["items.condition"] = condition;
+    if (handoverStatus && handoverStatus !== "all") filter.handoverStatus = handoverStatus;
+    if (inspectionStatus && inspectionStatus !== "all") filter.inspectionStatus = inspectionStatus;
+
+    const baseConditions = [];
+    const effectiveTripId = repActiveTrip ? repActiveTrip._id : tripId;
+
+    if (effectiveTripId) {
+      const tripSales = await Sale.find({ tripId: effectiveTripId }).select("_id orderId");
+      const tripSaleIds = tripSales.map((s) => s._id);
+      const tripOrderIds = tripSales.map((s) => s.orderId).filter(Boolean);
+      const bookedOrderIds = repActiveTrip && Array.isArray(repActiveTrip.ordersBooked) ? repActiveTrip.ordersBooked : [];
+      const allTripOrderIds = Array.from(new Set([...tripOrderIds.map(String), ...bookedOrderIds.map(String)]));
+
+      const tripConditions = [{ tripId: effectiveTripId }];
+      if (tripSaleIds.length > 0) tripConditions.push({ saleId: { $in: tripSaleIds } });
+      if (allTripOrderIds.length > 0) tripConditions.push({ orderId: { $in: allTripOrderIds } });
+
+      baseConditions.push({ $or: tripConditions });
+
+      if (req.user?.role === "rep") {
+        baseConditions.push({
+          $or: [
+            { cashier: req.user._id },
+            { cashier: { $exists: false } },
+            { cashier: null }
+          ]
+        });
+      }
+    } else if (allReps !== "true" && req.query.cashier) {
+      filter.cashier = req.query.cashier;
     }
-    if (status) {
-      filter.status = status;
-    }
-    if (condition && condition !== "all") {
-      filter["items.condition"] = condition;
-    }
-    if (handoverStatus && handoverStatus !== "all") {
-      filter.handoverStatus = handoverStatus;
-    }
-    if (inspectionStatus && inspectionStatus !== "all") {
-      filter.inspectionStatus = inspectionStatus;
-    }
-    if (tripId) {
-      filter.tripId = tripId;
-    }
+
     if (startDate || endDate) {
       filter.createdAt = {};
       if (startDate) filter.createdAt.$gte = new Date(startDate);
@@ -475,17 +684,20 @@ exports.getCustomerReturns = async (req, res) => {
       }
     }
 
-    if (req.user?.role === "rep" && allReps !== "true" && !tripId) {
-      filter.cashier = req.user._id;
-    }
-
     if (search) {
       const regex = new RegExp(search, "i");
-      filter.$or = [
-        { invoiceNo: regex },
-        { "items.itemCode": regex },
-        { "items.itemName": regex }
-      ];
+      baseConditions.push({
+        $or: [
+          { invoiceNo: regex },
+          { orderNo: regex },
+          { "items.itemCode": regex },
+          { "items.itemName": regex }
+        ]
+      });
+    }
+
+    if (baseConditions.length > 0) {
+      filter.$and = baseConditions;
     }
 
     const returns = await Return.find(filter)
@@ -493,11 +705,36 @@ exports.getCustomerReturns = async (req, res) => {
       .populate("customer", "name phone address customerType code")
       .populate("cashier", "name")
       .populate("tripId", "tripNo route")
+      .populate("orderId", "orderNo orderStatus netTotal")
+      .populate({
+        path: "saleId",
+        select: "invoiceNo orderId tripId netTotal",
+        populate: { path: "orderId", select: "orderNo orderStatus" }
+      })
       .populate("inspectedBy", "name")
       .populate("warehouseReceivedBy", "name")
       .populate("items.productId", "displayName itemCode supplier currentBillingPrice currentSellingPrice");
 
-    return res.json(returns);
+    let normalizedReturns = returns.map((doc) => {
+      const ret = doc.toObject();
+      if (!ret.orderId && ret.saleId?.orderId) ret.orderId = ret.saleId.orderId;
+      if (!ret.orderNo) ret.orderNo = ret.orderId?.orderNo || ret.saleId?.orderId?.orderNo;
+      if (!ret.returnSource) {
+        ret.returnSource = ret.orderId && !ret.saleId ? "booking" : (ret.saleId ? "delivery" : "direct");
+      }
+      if (!ret.collectionStatus) ret.collectionStatus = "collected";
+      ret.id = ret._id;
+      ret.source = ret.returnSource;
+      ret.warehouseStatus = ret.handoverStatus || "pending_handover";
+      return ret;
+    });
+
+    const targetSource = returnSource || source;
+    if (targetSource && targetSource !== "all") {
+      normalizedReturns = normalizedReturns.filter((r) => r.returnSource === targetSource);
+    }
+
+    return res.json(normalizedReturns);
   } catch (err) {
     return res.status(500).json({ message: err.message || "Failed to fetch customer returns" });
   }
@@ -711,16 +948,13 @@ exports.getReturnsSummary = async (req, res) => {
     const { period, tripId, startDate, endDate, month } = req.query;
     const filter = {};
 
-    if (tripId) {
-      filter.tripId = tripId;
-    } else if (period === "trip") {
-      const activeTrip = await TripSession.findOne({
+    if (req.user?.role === "rep") {
+      const repActiveTrip = await TripSession.findOne({
         status: "active",
-        ...(req.user?.role === "rep" ? { salesRep: req.user._id } : {})
+        $or: [{ rep: req.user._id }, { salesRep: req.user._id }]
       });
-      if (activeTrip) {
-        filter.tripId = activeTrip._id;
-      } else {
+
+      if (!repActiveTrip) {
         return res.json({
           collectedUnits: 0,
           totalReturnValue: 0,
@@ -729,30 +963,78 @@ exports.getReturnsSummary = async (req, res) => {
           dispatchedUnits: 0
         });
       }
-    } else if (period === "today") {
-      const startOfDay = new Date();
-      startOfDay.setHours(0, 0, 0, 0);
-      const endOfDay = new Date();
-      endOfDay.setHours(23, 59, 59, 999);
-      filter.createdAt = { $gte: startOfDay, $lte: endOfDay };
-    } else if (period === "month" || month) {
-      const targetMonth = month || new Date().toISOString().slice(0, 7); // e.g. "2026-11"
-      const [year, m] = targetMonth.split("-").map(Number);
-      const startOfMonth = new Date(year, m - 1, 1, 0, 0, 0, 0);
-      const endOfMonth = new Date(year, m, 0, 23, 59, 59, 999);
-      filter.createdAt = { $gte: startOfMonth, $lte: endOfMonth };
-    } else if (startDate || endDate) {
-      filter.createdAt = {};
-      if (startDate) filter.createdAt.$gte = new Date(startDate);
-      if (endDate) {
-        const end = new Date(endDate);
-        end.setHours(23, 59, 59, 999);
-        filter.createdAt.$lte = end;
-      }
-    }
 
-    if (req.user?.role === "rep" && period === "trip") {
-      filter.cashier = req.user._id;
+      const tripSales = await Sale.find({ tripId: repActiveTrip._id }).select("_id orderId");
+      const tripSaleIds = tripSales.map((s) => s._id);
+      const tripOrderIds = tripSales.map((s) => s.orderId).filter(Boolean);
+      const bookedOrderIds = Array.isArray(repActiveTrip.ordersBooked) ? repActiveTrip.ordersBooked : [];
+      const allTripOrderIds = Array.from(new Set([...tripOrderIds.map(String), ...bookedOrderIds.map(String)]));
+
+      const tripConditions = [{ tripId: repActiveTrip._id }];
+      if (tripSaleIds.length > 0) tripConditions.push({ saleId: { $in: tripSaleIds } });
+      if (allTripOrderIds.length > 0) tripConditions.push({ orderId: { $in: allTripOrderIds } });
+
+      filter.$and = [
+        { $or: tripConditions },
+        {
+          $or: [
+            { cashier: req.user._id },
+            { cashier: { $exists: false } },
+            { cashier: null }
+          ]
+        },
+        { collectionStatus: { $ne: "voided" } },
+        { status: { $ne: "voided" } }
+      ];
+    } else {
+      if (tripId) {
+        const tripSales = await Sale.find({ tripId }).select("_id orderId");
+        const tripSaleIds = tripSales.map((s) => s._id);
+        const tripOrderIds = tripSales.map((s) => s.orderId).filter(Boolean);
+        const tripConditions = [{ tripId }];
+        if (tripSaleIds.length > 0) tripConditions.push({ saleId: { $in: tripSaleIds } });
+        if (tripOrderIds.length > 0) tripConditions.push({ orderId: { $in: tripOrderIds } });
+        filter.$or = tripConditions;
+      } else if (period === "trip") {
+        const activeTrip = await TripSession.findOne({
+          status: "active"
+        });
+        if (activeTrip) {
+          const tripSales = await Sale.find({ tripId: activeTrip._id }).select("_id orderId");
+          const tripSaleIds = tripSales.map((s) => s._id);
+          const tripConditions = [{ tripId: activeTrip._id }];
+          if (tripSaleIds.length > 0) tripConditions.push({ saleId: { $in: tripSaleIds } });
+          filter.$or = tripConditions;
+        } else {
+          return res.json({
+            collectedUnits: 0,
+            totalReturnValue: 0,
+            pendingInspectionUnits: 0,
+            pendingDispatchUnits: 0,
+            dispatchedUnits: 0
+          });
+        }
+      } else if (period === "today") {
+        const startOfDay = new Date();
+        startOfDay.setHours(0, 0, 0, 0);
+        const endOfDay = new Date();
+        endOfDay.setHours(23, 59, 59, 999);
+        filter.createdAt = { $gte: startOfDay, $lte: endOfDay };
+      } else if (period === "month" || month) {
+        const targetMonth = month || new Date().toISOString().slice(0, 7); // e.g. "2026-11"
+        const [year, m] = targetMonth.split("-").map(Number);
+        const startOfMonth = new Date(year, m - 1, 1, 0, 0, 0, 0);
+        const endOfMonth = new Date(year, m, 0, 23, 59, 59, 999);
+        filter.createdAt = { $gte: startOfMonth, $lte: endOfMonth };
+      } else if (startDate || endDate) {
+        filter.createdAt = {};
+        if (startDate) filter.createdAt.$gte = new Date(startDate);
+        if (endDate) {
+          const end = new Date(endDate);
+          end.setHours(23, 59, 59, 999);
+          filter.createdAt.$lte = end;
+        }
+      }
     }
 
     const returns = await Return.find(filter).populate("items.productId", "supplier");

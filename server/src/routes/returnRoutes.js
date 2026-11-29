@@ -5,6 +5,7 @@ const {
   dispatchToSupplier,
   createCustomerReturn,
   getCustomerReturns,
+  getActiveTripReturns,
   getEligibleInvoices,
   getPendingInspectionReturns,
   inspectReturn,
@@ -16,6 +17,10 @@ const {
 const { requireAuth, requireRole } = require("../middleware/auth");
 
 const router = express.Router();
+
+// Authoritative Single Source of Truth for Active Trip Returns
+router.get("/active-trip", requireAuth, getActiveTripReturns);
+router.get("/active", requireAuth, getActiveTripReturns);
 
 // Summaries & Aggregations
 router.get("/summary", requireAuth, getReturnsSummary);

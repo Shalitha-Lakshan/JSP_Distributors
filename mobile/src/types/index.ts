@@ -291,6 +291,10 @@ export interface ReturnItem {
   returnTotal: number;
   condition?: "resellable" | "damaged" | "expired";
   reason?: string;
+  collectionStatus?: "proposed" | "collected" | "voided";
+  collectionConfirmed?: boolean;
+  returnId?: string;
+  collectedAt?: string;
   inspectionStatus?: "pending_inspection" | "approved" | "rejected";
   approvedResellableQty?: number;
   rejectedQty?: number;
@@ -500,15 +504,23 @@ export interface CustomerReturnItem {
 
 export interface CustomerReturn {
   _id: string;
+  id?: string;
+  orderId?: string | Order | { _id: string; orderNo?: string; orderStatus?: string };
+  orderNo?: string;
   saleId?: string | Sale;
+  returnSource?: "booking" | "delivery" | "direct";
+  source?: "booking" | "delivery" | "direct";
+  collectionStatus?: "proposed" | "collected" | "voided";
+  collectedAt?: string;
   invoiceNo: string;
   customer: Customer | { _id: string; name: string; phone?: string; address?: string; customerType?: CustomerType; code?: string };
   cashier: User | { _id: string; name: string };
   tripId?: TripSession | { _id: string; tripNo: string; route?: string };
   items: CustomerReturnItem[];
   returnTotal: number;
-  status: "pending" | "dispatched";
+  status: "pending" | "dispatched" | "collected" | "voided";
   handoverStatus?: ReturnHandoverStatus;
+  warehouseStatus?: ReturnHandoverStatus;
   warehouseReceivedAt?: string;
   warehouseReceivedBy?: string | { _id: string; name: string };
   handoverNotes?: string;
@@ -516,10 +528,35 @@ export interface CustomerReturn {
   inspectedBy?: string | { _id: string; name: string };
   inspectedAt?: string;
   inspectionNotes?: string;
+  financialAdjustmentRef?: string;
+  financialAdjustmentStatus?: "pending" | "applied" | "voided";
   supplierInvoiceNo?: string;
   dispatchedAt?: string;
+  productName?: string;
+  itemCode?: string;
+  quantity?: number;
+  returnUnitPrice?: number;
+  condition?: ReturnCondition;
+  reason?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ActiveTripReturnsResponse {
+  hasActiveTrip: boolean;
+  trip: {
+    id: string;
+    tripNo: string;
+    route?: string;
+  } | null;
+  tripId: string | null;
+  summary: {
+    collectedUnits: number;
+    totalReturnValue: number;
+    pendingHandoverUnits?: number;
+    handedOverUnits?: number;
+  };
+  returns: CustomerReturn[];
 }
 
 export interface ReturnSummaryMetrics {

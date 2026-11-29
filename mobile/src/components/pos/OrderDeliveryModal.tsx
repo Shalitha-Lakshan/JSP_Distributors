@@ -214,6 +214,7 @@ export const OrderDeliveryModal: React.FC<OrderDeliveryModalProps> = ({
       queryClient.invalidateQueries({ queryKey: ["sales-history"] });
       queryClient.invalidateQueries({ queryKey: ["daily-closing"] });
       queryClient.invalidateQueries({ queryKey: ["active-trip"] });
+      queryClient.invalidateQueries({ queryKey: ["active-trip-returns"] });
     },
     onError: (err: any) => {
       setIsSubmitting(false);

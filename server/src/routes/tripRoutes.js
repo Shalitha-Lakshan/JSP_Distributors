@@ -9,10 +9,12 @@ const {
   addExpense,
   deleteExpense
 } = require("../controllers/tripController");
+const { getActiveTripReturns } = require("../controllers/returnController");
 const { requireAuth, requireRole } = require("../middleware/auth");
 
 const router = express.Router();
 
+router.get("/active/returns", requireAuth, getActiveTripReturns);
 router.get("/active", requireAuth, getActiveTrip);
 router.post("/start", requireAuth, startTrip);
 router.post("/submit-audit", requireAuth, submitAudit);

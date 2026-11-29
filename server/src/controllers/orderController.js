@@ -7,6 +7,7 @@ const Payment = require("../models/Payment");
 const TripSession = require("../models/TripSession");
 const { createSaleFromPayload } = require("../services/salesService");
 const Counter = require("../models/Counter");
+const Return = require("../models/Return");
 
 const reserveStockForItems = async (items, preservedPricesMap = null) => {
   const orderItems = [];
@@ -261,9 +262,11 @@ const createOrder = async (req, res) => {
     }
   }
 
+  let bookingReturnDoc = null;
+
   try {
     const activeTrip = await TripSession.findOne({
-      rep: req.user?._id,
+      $or: [{ rep: req.user?._id }, { salesRep: req.user?._id }],
       status: "active"
     });
 
@@ -344,8 +347,10 @@ const createOrder = async (req, res) => {
     const orderSeq = String(counter.seq).padStart(8, "0");
     const orderNo = `ORD-${orderSeq}`;
 
-    // Normalize and strictly validate proposed market returns
+    // Normalize and strictly validate proposed or collected market returns
     const formattedReturns = [];
+    const collectedReturnLines = [];
+
     for (const r of (returns || [])) {
       const qty = Number(r.quantity || 0);
       const price = Number(r.returnPrice || 0);
@@ -371,8 +376,9 @@ const createOrder = async (req, res) => {
       }
 
       const itemReturnTotal = Math.round(qty * price * 100) / 100;
+      const isCollected = r.collectionStatus === "collected" || Boolean(r.collectionConfirmed);
 
-      formattedReturns.push({
+      const returnLine = {
         productId: r.productId,
         itemCode: r.itemCode,
         itemName: r.itemName,
@@ -380,8 +386,59 @@ const createOrder = async (req, res) => {
         returnPrice: price,
         returnTotal: itemReturnTotal,
         condition: r.condition || "resellable",
-        reason: r.reason || "Proposed market return",
-        originalInvoiceNo: r.originalInvoiceNo || ""
+        reason: r.reason || (isCollected ? "Collected at booking" : "Proposed market return"),
+        originalInvoiceNo: r.originalInvoiceNo || "",
+        collectionStatus: isCollected ? "collected" : "proposed",
+        collectionConfirmed: isCollected,
+        collectedAt: isCollected ? (r.collectedAt || new Date()) : undefined
+      };
+
+      formattedReturns.push(returnLine);
+      if (isCollected) {
+        collectedReturnLines.push(returnLine);
+      }
+    }
+
+    // Persist canonical Return document if items were physically collected at booking
+    if (collectedReturnLines.length > 0) {
+      const collectedTotal = collectedReturnLines.reduce((sum, cl) => sum + cl.returnTotal, 0);
+      bookingReturnDoc = await Return.create({
+        orderNo,
+        customer: customer || null,
+        cashier: req.user?._id,
+        tripId: activeTrip?._id,
+        returnSource: "booking",
+        collectionStatus: "collected",
+        collectedAt: new Date(),
+        invoiceNo: `Order #${orderNo}`,
+        items: collectedReturnLines.map((cl) => ({
+          productId: cl.productId,
+          itemCode: cl.itemCode,
+          itemName: cl.itemName,
+          quantity: cl.quantity,
+          returnPrice: cl.returnPrice,
+          returnTotal: cl.returnTotal,
+          condition: cl.condition,
+          reason: cl.reason || `Collected during booking of Order #${orderNo}`,
+          originalInvoiceNo: cl.originalInvoiceNo || `Order #${orderNo}`,
+          status: "pending",
+          inspectionStatus: "pending_inspection",
+          approvedResellableQty: 0,
+          rejectedQty: 0
+        })),
+        returnTotal: collectedTotal,
+        status: "pending",
+        handoverStatus: "pending_handover",
+        inspectionStatus: "pending_inspection",
+        financialAdjustmentRef: `Order #${orderNo}`,
+        financialAdjustmentStatus: "pending"
+      });
+
+      // Link returnId to order return lines
+      formattedReturns.forEach((r) => {
+        if (r.collectionStatus === "collected") {
+          r.returnId = bookingReturnDoc._id;
+        }
       });
     }
 
@@ -406,6 +463,7 @@ const createOrder = async (req, res) => {
       cashier: req.user?._id,
       items: orderItems,
       returns: formattedReturns,
+      returnItems: formattedReturns,
       orderTotal,
       returnTotal,
       discount: finalDiscount,
@@ -420,6 +478,11 @@ const createOrder = async (req, res) => {
         idempotencyKey && typeof idempotencyKey === "string" ? idempotencyKey.trim() : undefined
     });
 
+    if (bookingReturnDoc) {
+      bookingReturnDoc.orderId = order._id;
+      await bookingReturnDoc.save();
+    }
+
     if (activeTrip) {
       order.tripId = activeTrip._id;
       await order.save();
@@ -429,6 +492,11 @@ const createOrder = async (req, res) => {
 
     return res.status(201).json(order);
   } catch (err) {
+    if (bookingReturnDoc) {
+      try {
+        await Return.findByIdAndDelete(bookingReturnDoc._id);
+      } catch {}
+    }
     if (err.code === 11000 && idempotencyKey) {
       try {
         const cleanKey = idempotencyKey.trim();
@@ -460,7 +528,7 @@ const listOrders = async (req, res) => {
 
     // Scope strictly to active trip session for rep
     const activeTrip = await TripSession.findOne({
-      rep: req.user?._id,
+      $or: [{ rep: req.user?._id }, { salesRep: req.user?._id }],
       status: "active"
     });
     if (activeTrip) {
@@ -948,8 +1016,9 @@ const deliverOrder = async (req, res) => {
     return res.status(400).json({ message: "Delivered item does not exist in order" });
   }
   // Normalize and strictly validate confirmed market returns
+  const inputReturns = (returns && returns.length > 0) ? returns : (order.returns || []);
   const validatedReturns = [];
-  for (const r of (returns || [])) {
+  for (const r of inputReturns) {
     const qty = Number(r.quantity || 0);
     const price = Number(r.returnPrice || 0);
 
@@ -984,7 +1053,11 @@ const deliverOrder = async (req, res) => {
       returnTotal: itemReturnTotal,
       condition: r.condition || "resellable",
       reason: r.reason || "Delivered market return",
-      originalInvoiceNo: r.originalInvoiceNo || ""
+      originalInvoiceNo: r.originalInvoiceNo || "",
+      returnId: r.returnId || undefined,
+      collectionStatus: "collected",
+      collectionConfirmed: true,
+      collectedAt: r.collectedAt || new Date()
     });
   }
 
@@ -1023,7 +1096,7 @@ const deliverOrder = async (req, res) => {
 
   try {
     const activeTrip = await TripSession.findOne({
-      rep: req.user?._id,
+      $or: [{ rep: req.user?._id }, { salesRep: req.user?._id }],
       status: "active"
     });
 

@@ -41,7 +41,8 @@ const returnItemSchema = new mongoose.Schema(
       default: "resellable"
     },
     originalInvoiceNo: { type: String, trim: true },
-    reason: { type: String, trim: true }
+    reason: { type: String, trim: true },
+    returnId: { type: mongoose.Schema.Types.ObjectId, ref: "Return" }
   },
   { _id: false }
 );

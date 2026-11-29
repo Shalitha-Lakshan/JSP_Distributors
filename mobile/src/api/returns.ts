@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 import {
   CustomerReturn,
+  ActiveTripReturnsResponse,
   CreateCustomerReturnPayload,
   EligibleInvoice,
   ReturnSummaryMetrics,
@@ -30,6 +31,43 @@ export interface ReturnSummaryParams {
 }
 
 export const returnsApi = {
+  /**
+   * Authoritative Single Source of Truth: Fetch Active Trip Returns and Summary together
+   * GET /api/trips/active/returns (with resilient fallback to /api/returns/active-trip)
+   */
+  getActiveTripReturns: async (): Promise<ActiveTripReturnsResponse> => {
+    try {
+      const response = await apiClient.get<ActiveTripReturnsResponse>("/api/trips/active/returns");
+      return (
+        response.data || {
+          hasActiveTrip: false,
+          trip: null,
+          tripId: null,
+          summary: { collectedUnits: 0, totalReturnValue: 0 },
+          returns: []
+        }
+      );
+    } catch (err: any) {
+      if (err.response?.status === 404) {
+        try {
+          const fallbackRes = await apiClient.get<ActiveTripReturnsResponse>("/api/returns/active-trip");
+          return (
+            fallbackRes.data || {
+              hasActiveTrip: false,
+              trip: null,
+              tripId: null,
+              summary: { collectedUnits: 0, totalReturnValue: 0 },
+              returns: []
+            }
+          );
+        } catch (fbErr) {
+          throw fbErr;
+        }
+      }
+      throw err;
+    }
+  },
+
   /**
    * Fetch customer returns with optional filters
    */
