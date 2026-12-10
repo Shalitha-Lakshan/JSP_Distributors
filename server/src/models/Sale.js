@@ -41,7 +41,8 @@ const returnItemSchema = new mongoose.Schema(
       default: "resellable"
     },
     originalInvoiceNo: { type: String, trim: true },
-    reason: { type: String, trim: true }
+    reason: { type: String, trim: true },
+    returnId: { type: mongoose.Schema.Types.ObjectId, ref: "Return" }
   },
   { _id: false }
 );
@@ -58,11 +59,15 @@ const saleSchema = new mongoose.Schema(
     returnTotal: { type: Number, default: 0, min: 0 },
     subtotal: { type: Number, required: true, min: 0 },
     discount: { type: Number, default: 0, min: 0 },
+    discountPercent: { type: Number, default: 0, min: 0, max: 100 },
     netTotal: { type: Number, required: true, min: 0 },
     paidAmount: { type: Number, default: 0, min: 0 },
     dueAmount: { type: Number, default: 0, min: 0 },
     balance: { type: Number, default: 0 },
     paymentMethod: { type: String, default: "cash" },
+    chequeBank: { type: String, trim: true },
+    chequeNo: { type: String, trim: true },
+    chequeDate: { type: Date },
     paymentStatus: {
       type: String,
       enum: ["paid", "partial", "credit", "cancelled"],
@@ -70,6 +75,9 @@ const saleSchema = new mongoose.Schema(
     },
     saleType: { type: String, enum: ["walk-in", "credit"], default: "walk-in" },
     status: { type: String, enum: ["active", "cancelled"], default: "active" },
+    cancellationReason: { type: String, trim: true },
+    cancelledBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    cancelledAt: { type: Date },
     tripId: { type: mongoose.Schema.Types.ObjectId, ref: "TripSession" }
   },
   { timestamps: true }

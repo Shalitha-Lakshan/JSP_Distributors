@@ -7,6 +7,8 @@ const orderItemSchema = new mongoose.Schema(
     itemName: { type: String, required: true },
     quantity: { type: Number, required: true, min: 0 },
     unitPrice: { type: Number, required: true, min: 0 },
+    billingPrice: { type: Number, min: 0 },
+    sellingPrice: { type: Number, min: 0 },
     lineTotal: { type: Number, required: true, min: 0 },
     usedBatches: {
       type: [
@@ -15,6 +17,7 @@ const orderItemSchema = new mongoose.Schema(
           batchNo: { type: String, required: true },
           qty: { type: Number, required: true, min: 0 },
           billingPrice: { type: Number, required: true, min: 0 },
+          sellingPrice: { type: Number, min: 0 },
           lineTotal: { type: Number, required: true, min: 0 }
         }
       ],
@@ -38,7 +41,15 @@ const returnItemSchema = new mongoose.Schema(
       default: "resellable"
     },
     originalInvoiceNo: { type: String, trim: true },
-    reason: { type: String, trim: true }
+    reason: { type: String, trim: true },
+    collectionStatus: {
+      type: String,
+      enum: ["proposed", "collected", "voided"],
+      default: "proposed"
+    },
+    collectionConfirmed: { type: Boolean, default: false },
+    returnId: { type: mongoose.Schema.Types.ObjectId, ref: "Return" },
+    collectedAt: { type: Date }
   },
   { _id: false }
 );
@@ -50,9 +61,11 @@ const orderSchema = new mongoose.Schema(
     cashier: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     items: { type: [orderItemSchema], default: [] },
     returns: { type: [returnItemSchema], default: [] },
+    returnItems: { type: [returnItemSchema], default: [] },
     orderTotal: { type: Number, required: true, min: 0 },
     returnTotal: { type: Number, default: 0, min: 0 },
     discount: { type: Number, default: 0, min: 0 },
+    discountPercent: { type: Number, default: 0, min: 0, max: 100 },
     netTotal: { type: Number, required: true, min: 0 },
     paidAmount: { type: Number, default: 0, min: 0 },
     dueAmount: { type: Number, default: 0, min: 0 },
@@ -71,10 +84,22 @@ const orderSchema = new mongoose.Schema(
       enum: ["cash", "credit", "cheque", "not_collected"],
       default: "not_collected"
     },
+    chequeBank: { type: String, trim: true },
+    chequeNo: { type: String, trim: true },
+    chequeDate: { type: Date },
     stockReserved: { type: Boolean, default: false },
+    packingStatus: {
+      type: String,
+      enum: ["not_started", "packing", "packed"],
+      default: "not_started"
+    },
+    cancellationReason: { type: String, trim: true },
+    cancelledBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    cancelledAt: { type: Date },
     deliveryDate: { type: Date },
     saleId: { type: mongoose.Schema.Types.ObjectId, ref: "Sale" },
-    tripId: { type: mongoose.Schema.Types.ObjectId, ref: "TripSession" }
+    tripId: { type: mongoose.Schema.Types.ObjectId, ref: "TripSession" },
+    idempotencyKey: { type: String, unique: true, sparse: true, trim: true }
   },
   { timestamps: true }
 );

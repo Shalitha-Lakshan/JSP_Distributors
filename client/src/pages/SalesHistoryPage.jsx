@@ -100,6 +100,13 @@ const SalesHistoryPage = () => {
   const [paidAmount, setPaidAmount] = useState(0);
   const [discountPercent, setDiscountPercent] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [successNotice, setSuccessNotice] = useState("");
+
+  // Cancellation modal state (supports both pending order cancellation and admin sale cancellation)
+  const [cancelTarget, setCancelTarget] = useState(null); // { type: "order" | "sale", order, saleId, label }
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelError, setCancelError] = useState("");
+  const [cancelling, setCancelling] = useState(false);
 
   // Advanced Filters
   const [search, setSearch] = useState("");
@@ -123,7 +130,17 @@ const SalesHistoryPage = () => {
       headers: authHeader
     });
 
-    const availableBatches = (batches || []).filter((batch) => Number(batch.remainingQty || 0) > 0);
+    const availableBatches = (batches || [])
+      .filter((batch) => Number(batch.remainingQty || 0) > 0)
+      .sort((a, b) => {
+        const dateA = new Date(a.receivedDate || a.createdAt || 0).getTime();
+        const dateB = new Date(b.receivedDate || b.createdAt || 0).getTime();
+        if (dateA !== dateB) return dateA - dateB;
+        const createdA = new Date(a.createdAt || 0).getTime();
+        const createdB = new Date(b.createdAt || 0).getTime();
+        if (createdA !== createdB) return createdA - createdB;
+        return String(a.batchNo || a._id).localeCompare(String(b.batchNo || b._id));
+      });
     let remaining = qtyNeeded;
     let lineTotal = 0;
     const usedBatches = [];
@@ -627,17 +644,78 @@ const SalesHistoryPage = () => {
     setReturns((prev) => prev.filter((_, idx) => idx !== index));
   };
 
-  const handleCancelOrder = async (order) => {
-    const confirmed = window.confirm("Cancel this order?");
-    if (!confirmed) {
+  const openCancelModal = (order, type = "order") => {
+    const saleId = order.saleId?._id || order.saleId;
+    if (type === "sale" && !saleId) {
+      setError("Linked sale record not found for this order.");
+      return;
+    }
+    setCancelTarget({
+      type,
+      order,
+      saleId,
+      label:
+        type === "sale"
+          ? order.saleId?.invoiceNo || `Sale for ${order.orderNo}`
+          : order.orderNo
+    });
+    setCancelReason("");
+    setCancelError("");
+  };
+
+  const closeCancelModal = () => {
+    setCancelTarget(null);
+    setCancelReason("");
+    setCancelError("");
+    setCancelling(false);
+  };
+
+  const handleConfirmCancel = async (event) => {
+    event.preventDefault();
+    if (!cancelTarget) return;
+
+    const trimmedReason = cancelReason.trim();
+    if (!trimmedReason) {
+      setCancelError("Please provide a cancellation reason.");
       return;
     }
 
+    setCancelling(true);
+    setCancelError("");
+    setError("");
+    setSuccessNotice("");
+
     try {
-      await api.patch(`/api/orders/${order._id}/cancel`, {}, { headers: authHeader });
+      if (cancelTarget.type === "sale") {
+        await api.patch(
+          `/api/sales/${cancelTarget.saleId}/cancel`,
+          { reason: trimmedReason },
+          { headers: authHeader }
+        );
+        setSuccessNotice(
+          `Sale ${cancelTarget.label} cancelled. Stock batches and unpaid balance have been reversed.`
+        );
+      } else {
+        await api.patch(
+          `/api/orders/${cancelTarget.order._id}/cancel`,
+          { reason: trimmedReason },
+          { headers: authHeader }
+        );
+        setSuccessNotice(`Order ${cancelTarget.label} cancelled and reserved stock restored.`);
+      }
+
+      closeCancelModal();
+      if (selectedOrder && selectedOrder._id === cancelTarget.order._id) {
+        resetModal();
+      }
       await loadOrders();
     } catch (err) {
-      setError(err.response?.data?.message || "Failed to cancel order");
+      setCancelError(
+        err.response?.data?.message ||
+          (cancelTarget.type === "sale" ? "Failed to cancel sale" : "Failed to cancel order")
+      );
+    } finally {
+      setCancelling(false);
     }
   };
 
@@ -1292,6 +1370,19 @@ const SalesHistoryPage = () => {
         </div>
       )}
 
+      {successNotice && (
+        <div className="rounded-2xl border border-leaf/30 bg-leaf/5 px-4 py-3 text-sm text-leaf font-medium flex items-center justify-between gap-3">
+          <span>{successNotice}</span>
+          <button
+            type="button"
+            onClick={() => setSuccessNotice("")}
+            className="text-xs font-bold text-leaf/70 hover:text-leaf"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* KPI Cards Grid */}
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
         <div className="rounded-2xl bg-white/90 p-4 shadow border-b-4 border-leaf flex flex-col justify-between min-h-[90px]">
@@ -1497,14 +1588,28 @@ const SalesHistoryPage = () => {
                           <button
                             className="flex items-center rounded-full border border-clay/40 p-2 text-xs font-semibold text-clay hover:bg-clay/5 transition"
                             type="button"
-                            onClick={() => handleCancelOrder(order)}
-                            title="Cancel"
-                            aria-label="Cancel"
+                            onClick={() => openCancelModal(order, "order")}
+                            title="Cancel Order"
+                            aria-label="Cancel Order"
                           >
                             <IconBan />
                           </button>
                         </>
                       )}
+                      {role === "admin" &&
+                        order.orderStatus === "delivered" &&
+                        order.saleId && (
+                          <button
+                            className="flex items-center gap-1 rounded-full border border-clay/40 px-2.5 py-1.5 text-[11px] font-semibold text-clay hover:bg-clay/10 transition"
+                            type="button"
+                            onClick={() => openCancelModal(order, "sale")}
+                            title="Cancel Sale & Reverse Stock/Credit"
+                            aria-label="Cancel Sale"
+                          >
+                            <IconBan />
+                            <span>Cancel Sale</span>
+                          </button>
+                        )}
                       {order.orderStatus === "cancelled" && (
                         <button
                           className="flex items-center rounded-full border border-clay/20 hover:border-clay/40 hover:bg-clay/5 p-2 text-xs font-semibold text-clay transition"
@@ -1561,13 +1666,27 @@ const SalesHistoryPage = () => {
                   </span>
                 </div>
               </div>
-              <button 
-                type="button" 
-                onClick={resetModal}
-                className="rounded-xl border border-slatewash px-4 py-2 text-xs font-bold text-ink hover:bg-slatewash/30 transition"
-              >
-                Close Audit
-              </button>
+              <div className="flex items-center gap-2">
+                {role === "admin" &&
+                  mode === "view" &&
+                  selectedOrder.orderStatus === "delivered" &&
+                  selectedOrder.saleId && (
+                    <button
+                      type="button"
+                      onClick={() => openCancelModal(selectedOrder, "sale")}
+                      className="rounded-xl border border-clay/40 bg-clay/5 px-4 py-2 text-xs font-bold text-clay hover:bg-clay/15 transition"
+                    >
+                      Cancel Sale
+                    </button>
+                  )}
+                <button
+                  type="button"
+                  onClick={resetModal}
+                  className="rounded-xl border border-slatewash px-4 py-2 text-xs font-bold text-ink hover:bg-slatewash/30 transition"
+                >
+                  Close Audit
+                </button>
+              </div>
             </div>
 
             {mode === "view" && (
@@ -1631,6 +1750,18 @@ const SalesHistoryPage = () => {
                           {selectedOrder.paymentStatus === "not_collected" && "No Collection Logged"}
                         </div>
                       </div>
+
+                      {selectedOrder.orderStatus === "cancelled" &&
+                        selectedOrder.cancellationReason && (
+                          <div className="rounded-xl border border-clay/30 bg-clay/5 p-2.5 text-xs">
+                            <div className="text-[10px] font-bold uppercase text-clay">
+                              Cancellation Reason
+                            </div>
+                            <div className="mt-0.5 text-ink/80">
+                              {selectedOrder.cancellationReason}
+                            </div>
+                          </div>
+                        )}
                     </div>
                   </div>
 
@@ -2392,6 +2523,103 @@ const SalesHistoryPage = () => {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Cancellation Reason Modal (Pending Order or Delivered Sale) */}
+      {cancelTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 px-4 backdrop-blur-sm">
+          <form
+            onSubmit={handleConfirmCancel}
+            className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl border border-slatewash space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slatewash pb-3">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-widest text-clay">
+                  {cancelTarget.type === "sale"
+                    ? "Admin Sale Reversal"
+                    : "Pending Order Cancellation"}
+                </span>
+                <h3 className="text-lg font-bold text-ink mt-0.5">
+                  Cancel {cancelTarget.label}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={closeCancelModal}
+                disabled={cancelling}
+                className="text-xs font-bold text-ink/50 hover:text-ink px-2 py-1"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-clay/30 bg-clay/5 p-3 text-xs text-ink/80 leading-relaxed">
+              {cancelTarget.type === "sale" ? (
+                <>
+                  Cancelling this sale will restore exact FIFO batch quantities back to inventory,
+                  subtract any unpaid balance from the customer&apos;s credit balance, and mark the
+                  linked order as cancelled. Cancellation is blocked if linked returns have already
+                  been inspected, restocked, or dispatched.
+                </>
+              ) : (
+                <>
+                  Cancelling this pending order will release all reserved FIFO batch quantities back
+                  to available warehouse stock.
+                </>
+              )}
+            </div>
+
+            {cancelError && (
+              <div className="rounded-xl border border-clay/40 bg-clay/10 px-3 py-2 text-xs font-medium text-clay">
+                {cancelError}
+              </div>
+            )}
+
+            <div>
+              <label
+                htmlFor="cancel-reason-input"
+                className="block text-xs font-bold text-ink/70 uppercase tracking-wider mb-1.5"
+              >
+                Cancellation Reason <span className="text-clay">*</span>
+              </label>
+              <textarea
+                id="cancel-reason-input"
+                rows={3}
+                required
+                className="w-full rounded-xl border border-slatewash px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-clay/20 focus:border-clay bg-white"
+                placeholder="Enter the reason for cancelling this transaction..."
+                value={cancelReason}
+                onChange={(event) => {
+                  setCancelReason(event.target.value);
+                  if (cancelError) setCancelError("");
+                }}
+                disabled={cancelling}
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slatewash/60">
+              <button
+                type="button"
+                onClick={closeCancelModal}
+                disabled={cancelling}
+                className="rounded-xl border border-slatewash px-4 py-2 text-xs font-semibold text-ink hover:bg-slatewash/40 transition"
+              >
+                Keep Active
+              </button>
+              <button
+                type="submit"
+                disabled={cancelling || !cancelReason.trim()}
+                className="rounded-xl bg-clay px-5 py-2 text-xs font-bold text-white hover:bg-clay/90 transition disabled:opacity-50"
+              >
+                {cancelling
+                  ? "Cancelling..."
+                  : cancelTarget.type === "sale"
+                  ? "Confirm Cancel Sale"
+                  : "Confirm Cancel Order"}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </section>

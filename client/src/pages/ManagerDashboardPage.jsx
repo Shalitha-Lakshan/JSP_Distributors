@@ -16,6 +16,7 @@ import {
   Pie
 } from "recharts";
 import api from "../api/client";
+import ForceEndTripModal from "../components/ForceEndTripModal";
 
 const formatCurrency = (value) => `Rs. ${Number(value || 0).toLocaleString("en-LK")}`;
 const formatNumber = (value) => Number(value || 0).toLocaleString("en-LK");
@@ -72,6 +73,8 @@ const ManagerDashboardPage = () => {
   const [dashboard, setDashboard] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [actionMessage, setActionMessage] = useState("");
+  const [forceEndTarget, setForceEndTarget] = useState(null);
   
   // Interactive operational timeframe states
   const [period, setPeriod] = useState("daily"); // daily, mtd, monthly
@@ -81,33 +84,33 @@ const ManagerDashboardPage = () => {
   const [activeTab, setActiveTab] = useState("sales"); // sales, payments, returns
   const [activeChartTab, setActiveChartTab] = useState("revenue"); // revenue, payments, leaderboard
 
-  useEffect(() => {
-    const loadDashboard = async () => {
-      setLoading(true);
-      setError("");
-      try {
-        const token = localStorage.getItem("token");
-        const params = { period };
-        if (period === "daily") {
-          params.date = selectedDate;
-        } else if (period === "monthly") {
-          params.month = selectedMonth;
-        }
-
-        const { data } = await api.get("/api/reports/manager-dashboard", {
-          headers: {
-            Authorization: `Bearer ${token}`
-          },
-          params
-        });
-        setDashboard(data);
-      } catch (err) {
-        setError(err.response?.data?.message || "Failed to load dashboard data");
-      } finally {
-        setLoading(false);
+  const loadDashboard = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const token = localStorage.getItem("token");
+      const params = { period };
+      if (period === "daily") {
+        params.date = selectedDate;
+      } else if (period === "monthly") {
+        params.month = selectedMonth;
       }
-    };
 
+      const { data } = await api.get("/api/reports/manager-dashboard", {
+        headers: {
+          Authorization: `Bearer ${token}`
+        },
+        params
+      });
+      setDashboard(data);
+    } catch (err) {
+      setError(err.response?.data?.message || "Failed to load dashboard data");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
     loadDashboard();
   }, [period, selectedDate, selectedMonth]);
 
@@ -269,6 +272,11 @@ const ManagerDashboardPage = () => {
       </div>
 
       {/* ── THE 5 DEFINITIVE TRIP-LINKED METRIC COMPONENTS ──────────────────── */}
+      {actionMessage && (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">
+          <p className="font-semibold">{actionMessage}</p>
+        </div>
+      )}
       <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-5">
         
         {/* Metric 1: Total Sales Value */}
@@ -559,11 +567,20 @@ const ManagerDashboardPage = () => {
               <h4 className="text-[10px] font-bold text-ink/40 uppercase tracking-wider">Active reps in field ({dashboard.activeTripsCount})</h4>
               
               {dashboard.activeTrips?.map((trip) => (
-                <div key={trip.tripNo} className="rounded-xl border border-slatewash p-3.5 bg-slatewash/5 relative overflow-hidden">
+                <div key={trip._id || trip.tripNo} className="rounded-xl border border-slatewash p-3.5 bg-slatewash/5 relative overflow-hidden">
                   <div className="absolute left-0 top-0 h-full w-1.5 bg-indigo-500"></div>
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-sm text-ink">{trip.tripNo}</span>
-                    <span className="text-[10px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full">Active</span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full">Active</span>
+                      <button
+                        type="button"
+                        onClick={() => setForceEndTarget(trip)}
+                        className="rounded-md bg-red-600 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-red-700 transition"
+                      >
+                        Force End Trip
+                      </button>
+                    </div>
                   </div>
                   <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
                     <div>
@@ -947,6 +964,16 @@ const ManagerDashboardPage = () => {
           )}
         </div>
       </div>
+      <ForceEndTripModal
+        trip={forceEndTarget}
+        onClose={() => setForceEndTarget(null)}
+        onSuccess={async (updatedTrip) => {
+          setActionMessage(
+            `Trip ${updatedTrip.tripNo} was force-ended and moved to Pending Audit.`
+          );
+          await loadDashboard();
+        }}
+      />
     </section>
   );
 };

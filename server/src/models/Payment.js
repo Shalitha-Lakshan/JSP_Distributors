@@ -19,10 +19,14 @@ const paymentSchema = new mongoose.Schema(
     bankName: { type: String, trim: true },
     chequeDate: { type: Date },
     chequeStatus: { type: String, enum: ["pending", "cleared", "returned"] },
+    chequeBounceReason: { type: String, trim: true },
+    chequeStatusUpdatedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    chequeStatusUpdatedAt: { type: Date },
     receivedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     note: { type: String, trim: true },
     allocations: { type: [allocationSchema], default: [] },
-    tripId: { type: mongoose.Schema.Types.ObjectId, ref: "TripSession" }
+    tripId: { type: mongoose.Schema.Types.ObjectId, ref: "TripSession" },
+    idempotencyKey: { type: String, unique: true, sparse: true, trim: true }
   },
   { timestamps: true }
 );

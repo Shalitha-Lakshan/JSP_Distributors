@@ -1,4 +1,39 @@
+const mongoose = require("mongoose");
 const TripSession = require("../models/TripSession");
+const Return = require("../models/Return");
+
+const computeAuditMetrics = (trip, rawActualCash, rawActualCheque) => {
+  const actualCash = Math.round(rawActualCash * 100) / 100;
+  const actualCheque = Math.round(rawActualCheque * 100) / 100;
+
+  const totalExpenses = (trip.expenses || []).reduce(
+    (sum, e) => sum + (Number(e.amount) || 0),
+    0
+  );
+  const expectedCashGross = Number(trip.expectedCollections?.cash || 0);
+  const expectedCashNet = Math.max(0, expectedCashGross - totalExpenses);
+  const expectedCheque = Number(trip.expectedCollections?.cheque || 0);
+
+  const cashVariance = Math.round((actualCash - expectedCashNet) * 100) / 100;
+  const chequeVariance = Math.round((actualCheque - expectedCheque) * 100) / 100;
+
+  const excessHandling =
+    cashVariance > 0
+      ? { status: "unreconciled", reviewNotes: "" }
+      : { status: "none" };
+
+  return {
+    actualCollections: { cash: actualCash, cheque: actualCheque },
+    varianceCollections: { cash: cashVariance, cheque: chequeVariance },
+    expectedCashGross,
+    totalExpenses,
+    expectedCashNet,
+    expectedCheque,
+    cashVariance,
+    chequeVariance,
+    excessHandling
+  };
+};
 
 // POST /api/trips/start
 const startTrip = async (req, res) => {
@@ -60,38 +95,202 @@ const getActiveTrip = async (req, res) => {
 
 // POST /api/trips/submit-audit
 const submitAudit = async (req, res) => {
-  const { actualCollections = { cash: 0, cheque: 0 } } = req.body;
+  const { actualCollections = { cash: 0, cheque: 0 }, remarks } = req.body;
 
   try {
-    const trip = await TripSession.findOne({
+    let trip = await TripSession.findOne({
       rep: req.user._id,
       status: "active"
     });
 
     if (!trip) {
+      // Graceful duplicate/retry recovery: check if already submitted
+      const pendingTrip = await TripSession.findOne({
+        rep: req.user._id,
+        status: "pending_audit"
+      }).sort({ updatedAt: -1 });
+
+      if (pendingTrip) {
+        return res.json({
+          ...pendingTrip.toObject(),
+          alreadySubmitted: true,
+          message: "Trip session has already been submitted for manager audit."
+        });
+      }
+
       return res.status(404).json({ message: "No active trip session found." });
     }
 
-    const expectedCash = Number(trip.expectedCollections?.cash || 0);
-    const expectedCheque = Number(trip.expectedCollections?.cheque || 0);
+    const rawActualCash = Number(actualCollections.cash);
+    const rawActualCheque = Number(actualCollections.cheque);
 
-    const actualCash = Number(actualCollections.cash || 0);
-    const actualCheque = Number(actualCollections.cheque || 0);
+    if (
+      !Number.isFinite(rawActualCash) ||
+      rawActualCash < 0 ||
+      !Number.isFinite(rawActualCheque) ||
+      rawActualCheque < 0
+    ) {
+      return res.status(400).json({
+        message: "Actual collections must be valid non-negative numbers."
+      });
+    }
 
-    trip.actualCollections = { cash: actualCash, cheque: actualCheque };
-    trip.varianceCollections = {
-      cash: actualCash - expectedCash,
-      cheque: actualCheque - expectedCheque
-    };
+    const metrics = computeAuditMetrics(trip, rawActualCash, rawActualCheque);
+
+    // Policy 1: Cash Shortage Remarks Validation
+    // Cash shortage of Rs. 1,000 or more strictly requires explanatory remarks
+    const trimmedRemarks = remarks ? String(remarks).trim() : "";
+    if (metrics.cashVariance <= -1000 && !trimmedRemarks) {
+      return res.status(400).json({
+        message: "Sales Representative explanation is mandatory for cash shortages of Rs. 1,000 or more."
+      });
+    }
+
+    trip.actualCollections = metrics.actualCollections;
+    trip.varianceCollections = metrics.varianceCollections;
+    trip.repRemarks = trimmedRemarks;
+
+    // Policy 2: Unreconciled Excess Cash
+    // If cash variance is positive, flag as unreconciled excess for Manager review
+    // without automatically creating ledger/credit entries
+    trip.excessHandling = metrics.excessHandling;
 
     trip.status = "pending_audit";
     trip.endTime = new Date();
 
     await trip.save();
 
-    return res.json(trip);
+    const populated = await TripSession.findById(trip._id)
+      .populate("rep", "name email role")
+      .populate("auditedBy", "name")
+      .populate("forceEndedBy", "name")
+      .populate({
+        path: "ordersBooked",
+        populate: { path: "customer", select: "name" }
+      })
+      .populate({
+        path: "paymentsCollected",
+        populate: { path: "customer", select: "name" }
+      });
+
+    return res.json(populated);
   } catch (err) {
     return res.status(500).json({ message: err.message || "Failed to submit trip for audit" });
+  }
+};
+
+// POST /api/trips/:id/force-end
+const forceEndTrip = async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ message: "Trip session not found." });
+    }
+
+    const trip = await TripSession.findById(req.params.id);
+
+    if (!trip) {
+      return res.status(404).json({ message: "Trip session not found." });
+    }
+
+    if (trip.status !== "active") {
+      return res.status(400).json({
+        message: `Only active trip sessions can be force-ended. Current status is "${trip.status}".`
+      });
+    }
+
+    const rawReason =
+      req.body?.reason ??
+      req.body?.auditedNotes ??
+      req.body?.auditNotes ??
+      req.body?.forceEndReason;
+    const trimmedReason = typeof rawReason === "string" ? rawReason.trim() : "";
+
+    if (!trimmedReason) {
+      return res.status(400).json({
+        message: "A non-empty reason is required to force-end an active trip."
+      });
+    }
+
+    const cashInput =
+      req.body?.actualCash !== undefined &&
+      req.body?.actualCash !== null &&
+      req.body?.actualCash !== ""
+        ? req.body.actualCash
+        : req.body?.actualCollections?.cash !== undefined &&
+            req.body?.actualCollections?.cash !== null &&
+            req.body?.actualCollections?.cash !== ""
+          ? req.body.actualCollections.cash
+          : 0;
+
+    const chequeInput =
+      req.body?.actualCheque !== undefined &&
+      req.body?.actualCheque !== null &&
+      req.body?.actualCheque !== ""
+        ? req.body.actualCheque
+        : req.body?.actualCollections?.cheque !== undefined &&
+            req.body?.actualCollections?.cheque !== null &&
+            req.body?.actualCollections?.cheque !== ""
+          ? req.body.actualCollections.cheque
+          : 0;
+
+    const rawActualCash = Number(cashInput);
+    const rawActualCheque = Number(chequeInput);
+
+    if (
+      !Number.isFinite(rawActualCash) ||
+      rawActualCash < 0 ||
+      !Number.isFinite(rawActualCheque) ||
+      rawActualCheque < 0
+    ) {
+      return res.status(400).json({
+        message: "Actual cash and cheque amounts must be valid non-negative numbers."
+      });
+    }
+
+    const metrics = computeAuditMetrics(trip, rawActualCash, rawActualCheque);
+    const now = new Date();
+
+    const updated = await TripSession.findOneAndUpdate(
+      { _id: trip._id, status: "active" },
+      {
+        $set: {
+          actualCollections: metrics.actualCollections,
+          varianceCollections: metrics.varianceCollections,
+          excessHandling: metrics.excessHandling,
+          status: "pending_audit",
+          endTime: now,
+          forceEndedBy: req.user._id,
+          forceEndedAt: now,
+          forceEndReason: trimmedReason
+        }
+      },
+      { new: true }
+    )
+      .populate("rep", "name email role")
+      .populate("auditedBy", "name")
+      .populate("forceEndedBy", "name")
+      .populate({
+        path: "ordersBooked",
+        populate: { path: "customer", select: "name" }
+      })
+      .populate({
+        path: "paymentsCollected",
+        populate: { path: "customer", select: "name" }
+      });
+
+    if (!updated) {
+      return res.status(400).json({
+        message: "Trip session is no longer active and cannot be force-ended."
+      });
+    }
+
+    return res.json({
+      ...updated.toObject(),
+      expectedCashNet: metrics.expectedCashNet,
+      totalExpenses: metrics.totalExpenses
+    });
+  } catch (err) {
+    return res.status(500).json({ message: err.message || "Failed to force-end trip session" });
   }
 };
 
@@ -114,6 +313,13 @@ const approveTrip = async (req, res) => {
     trip.auditedBy = req.user._id;
     trip.auditedAt = new Date();
     trip.auditNotes = auditNotes || "";
+
+    if (trip.excessHandling && trip.excessHandling.status === "unreconciled") {
+      trip.excessHandling.status = "reviewed";
+      trip.excessHandling.reviewedBy = req.user._id;
+      trip.excessHandling.reviewedAt = new Date();
+      trip.excessHandling.reviewNotes = auditNotes || "Reviewed during manager trip audit";
+    }
 
     await trip.save();
 
@@ -139,6 +345,7 @@ const listTrips = async (req, res) => {
     const trips = await TripSession.find(filter)
       .populate("rep", "name email role")
       .populate("auditedBy", "name")
+      .populate("forceEndedBy", "name")
       .sort({ createdAt: -1 });
 
     return res.json(trips);
@@ -153,6 +360,7 @@ const getTripDetails = async (req, res) => {
     const trip = await TripSession.findById(req.params.id)
       .populate("rep", "name email role")
       .populate("auditedBy", "name")
+      .populate("forceEndedBy", "name")
       .populate({
         path: "ordersBooked",
         populate: { path: "customer", select: "name" }
@@ -174,7 +382,14 @@ const getTripDetails = async (req, res) => {
       return res.status(403).json({ message: "Access forbidden" });
     }
 
-    return res.json(trip);
+    const returns = await Return.find({ tripId: trip._id })
+      .populate("customer", "name")
+      .populate("items.productId", "displayName itemCode");
+
+    return res.json({
+      ...trip.toObject(),
+      returns
+    });
   } catch (err) {
     return res.status(500).json({ message: err.message || "Failed to get trip details" });
   }
@@ -238,6 +453,7 @@ module.exports = {
   startTrip,
   getActiveTrip,
   submitAudit,
+  forceEndTrip,
   approveTrip,
   listTrips,
   getTripDetails,
