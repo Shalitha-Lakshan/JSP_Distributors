@@ -2,12 +2,12 @@ import React, { useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  SafeAreaView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, ArrowLeft } from "lucide-react-native";
@@ -81,7 +81,7 @@ export default function EditCustomerScreen() {
 
   if (isLoading) {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView edges={["bottom", "left", "right"]} style={styles.safeArea}>
         <View style={styles.centered}>
           <ActivityIndicator size="large" color={Colors.leaf} />
           <Text style={styles.loadingText}>Loading customer data...</Text>
@@ -92,7 +92,7 @@ export default function EditCustomerScreen() {
 
   if (isError || !customer) {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView edges={["bottom", "left", "right"]} style={styles.safeArea}>
         <View style={styles.errorBox}>
           <AlertCircle size={36} color={Colors.danger} style={{ marginBottom: 8 }} />
           <Text style={styles.errorTitle}>Customer Not Found</Text>
@@ -113,7 +113,7 @@ export default function EditCustomerScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={["bottom", "left", "right"]} style={styles.safeArea}>
       {/* Top Header */}
       <View style={styles.headerBar}>
         <TouchableOpacity

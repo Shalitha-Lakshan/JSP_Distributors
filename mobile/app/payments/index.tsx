@@ -3,12 +3,12 @@ import {
   ActivityIndicator,
   FlatList,
   RefreshControl,
-  SafeAreaView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -102,7 +102,7 @@ export default function PaymentHistoryScreen() {
   }, [payments, methodFilter, search]);
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={["bottom", "left", "right"]} style={styles.safeArea}>
       {/* Top Header */}
       <View style={styles.headerBar}>
         <TouchableOpacity
@@ -270,6 +270,7 @@ export default function PaymentHistoryScreen() {
             numColumns={columns}
             contentContainerStyle={styles.listContent}
             showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
             refreshControl={
               <RefreshControl
                 refreshing={isRefetching}

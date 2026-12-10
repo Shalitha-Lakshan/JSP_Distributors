@@ -63,7 +63,12 @@ export const Badge: React.FC<BadgeProps> = ({
       ]}
       {...props}
     >
-      <Text style={[styles.text, getTextStyle(), size === "sm" && styles.textSm]}>
+      <Text
+        style={[styles.text, getTextStyle(), size === "sm" && styles.textSm]}
+        numberOfLines={1}
+        ellipsizeMode="tail"
+        maxFontSizeMultiplier={1.2}
+      >
         {label}
       </Text>
     </View>
@@ -75,7 +80,9 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.full,
     alignSelf: "flex-start",
     alignItems: "center",
-    justifyContent: "center"
+    justifyContent: "center",
+    maxWidth: "100%",
+    flexShrink: 1
   },
   sm: {
     paddingHorizontal: Spacing.sm,

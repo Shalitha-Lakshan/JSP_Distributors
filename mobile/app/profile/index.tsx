@@ -2,13 +2,13 @@ import React from "react";
 import {
   Alert,
   Image,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import {
   ArrowLeft,
@@ -84,7 +84,7 @@ export default function ProfileScreen() {
     : "SR";
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>
+    <SafeAreaView edges={["bottom", "left", "right"]} style={[styles.safeArea, { backgroundColor: theme.background }]}>
       {/* Top Header Bar */}
       <View style={[styles.topHeader, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
         <TouchableOpacity

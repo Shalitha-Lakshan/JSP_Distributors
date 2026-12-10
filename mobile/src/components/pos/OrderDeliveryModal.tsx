@@ -2,7 +2,9 @@ import React, { useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,6 +13,7 @@ import {
   TouchableOpacity,
   View
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -25,7 +28,8 @@ import {
   X
 } from "lucide-react-native";
 import { deliverOrder } from "../../api/orders";
-import { Order, PaymentMethod, ReturnItem, Sale } from "../../types";
+import { Order, PaymentMethod, Product, ReturnItem, Sale } from "../../types";
+import { useTripStore } from "../../store/tripStore";
 import { PaymentMethodPicker } from "./PaymentMethodPicker";
 import { InvoiceReceiptModal } from "./InvoiceReceiptModal";
 import { MarketReturnModal } from "./MarketReturnModal";
@@ -58,6 +62,7 @@ export const OrderDeliveryModal: React.FC<OrderDeliveryModalProps> = ({
   onClose
 }) => {
   const { theme, isDark } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const { isTablet, modalMaxWidth } = useResponsive();
   const queryClient = useQueryClient();
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
@@ -129,7 +134,13 @@ export const OrderDeliveryModal: React.FC<OrderDeliveryModalProps> = ({
       setChequeDateError(null);
 
       const sub = order.orderTotal || (order.items || []).reduce((s, it) => s + (it.lineTotal || 0), 0);
-      const rets = order.returns || [];
+      const rawOrderReturns: ReturnItem[] =
+        Array.isArray(order.returns) && order.returns.length > 0
+          ? order.returns
+          : Array.isArray((order as any).returnItems)
+          ? (order as any).returnItems
+          : [];
+      const rets = rawOrderReturns.map((r) => ({ ...r }));
       setDeliveryReturns(rets);
       setReturnsConfirmedOnVan(false);
 
@@ -188,7 +199,15 @@ export const OrderDeliveryModal: React.FC<OrderDeliveryModalProps> = ({
       let updated: ReturnItem[];
       if (editingReturnIndex !== null && editingReturnIndex >= 0) {
         updated = [...prev];
-        updated[editingReturnIndex] = returnItem;
+        const existing = prev[editingReturnIndex];
+        updated[editingReturnIndex] = {
+          ...returnItem,
+          returnId: returnItem.returnId || existing?.returnId,
+          collectionStatus: existing?.returnId
+            ? existing.collectionStatus || "collected"
+            : returnItem.collectionStatus,
+          collectedAt: existing?.collectedAt || returnItem.collectedAt
+        };
       } else {
         updated = [...prev, returnItem];
       }
@@ -231,12 +250,30 @@ export const OrderDeliveryModal: React.FC<OrderDeliveryModalProps> = ({
         throw new Error("No order selected for delivery.");
       }
       const isCheque = paymentMethod === "cheque";
+      const structuredReturns: ReturnItem[] = deliveryReturns.map((r) => {
+        const qty = Number(r.quantity || 0);
+        const price = Number(r.returnPrice || 0);
+        return {
+          productId: r.productId,
+          itemCode: r.itemCode,
+          itemName: r.itemName,
+          quantity: qty,
+          returnPrice: price,
+          returnTotal: Math.round(qty * price * 100) / 100,
+          condition: r.condition || "resellable",
+          reason: r.reason || "",
+          returnId: r.returnId,
+          collectionStatus: "collected",
+          collectionConfirmed: true,
+          collectedAt: r.collectedAt || new Date().toISOString()
+        };
+      });
       return await deliverOrder(order._id, {
         paymentMethod,
         paidAmount: Number(paidAmountStr || 0),
         discount: calculatedDiscountAmount,
         discountPercent: discountPercentNum,
-        returns: deliveryReturns,
+        returns: structuredReturns,
         ...(isCheque
           ? {
               chequeNo: chequeNo.trim(),
@@ -251,6 +288,7 @@ export const OrderDeliveryModal: React.FC<OrderDeliveryModalProps> = ({
       setIsSubmitting(false);
       setConfirmedSale(data.sale);
       queryClient.invalidateQueries({ queryKey: ["orders"] });
+      queryClient.invalidateQueries({ queryKey: ["sales"] });
       queryClient.invalidateQueries({ queryKey: ["sales-history"] });
       queryClient.invalidateQueries({ queryKey: ["daily-closing"] });
       queryClient.invalidateQueries({ queryKey: ["customers"] });
@@ -263,6 +301,7 @@ export const OrderDeliveryModal: React.FC<OrderDeliveryModalProps> = ({
       queryClient.invalidateQueries({ queryKey: ["active-trip-returns"] });
       queryClient.invalidateQueries({ queryKey: ["returns"] });
       queryClient.invalidateQueries({ queryKey: ["returns-summary"] });
+      useTripStore.getState().fetchActiveTrip().catch(() => {});
     },
     onError: (err: any) => {
       setIsSubmitting(false);
@@ -313,12 +352,47 @@ export const OrderDeliveryModal: React.FC<OrderDeliveryModalProps> = ({
       }
     }
 
-    if (deliveryReturns.length > 0 && !returnsConfirmedOnVan) {
-      Alert.alert(
-        "Physical Return Confirmation Required",
-        "Please confirm that you have physically received and inspected the returned items on the van before completing delivery."
-      );
-      return;
+    if (deliveryReturns.length > 0) {
+      if (deliveryReturnTotal > orderSubtotal) {
+        Alert.alert(
+          "Return Total Exceeds Order",
+          `Total market returns (${formatLKR(deliveryReturnTotal)}) cannot exceed the order subtotal (${formatLKR(orderSubtotal)}).`
+        );
+        return;
+      }
+
+      const cachedProducts = queryClient.getQueryData<Product[]>(["products"]) || [];
+      for (const ret of deliveryReturns) {
+        const qty = Number(ret.quantity || 0);
+        const unitPrice = Number(ret.returnPrice || 0);
+        if (qty <= 0 || isNaN(qty)) {
+          Alert.alert("Invalid Return Quantity", `Return quantity for "${ret.itemName}" must be greater than 0.`);
+          return;
+        }
+        if (unitPrice <= 0 || isNaN(unitPrice)) {
+          Alert.alert("Invalid Return Price", `Return unit price for "${ret.itemName}" must be greater than Rs. 0.`);
+          return;
+        }
+        const matchedProd = cachedProducts.find(
+          (p) => (ret.productId && p._id === ret.productId) || p.itemCode === ret.itemCode
+        );
+        const maxSelling = Number(matchedProd?.currentSellingPrice || 0);
+        if (maxSelling > 0 && unitPrice > maxSelling) {
+          Alert.alert(
+            "Invalid Return Price",
+            `Return unit price (${formatLKR(unitPrice)}) for "${ret.itemName}" cannot exceed catalogue selling price (${formatLKR(maxSelling)}).`
+          );
+          return;
+        }
+      }
+
+      if (!returnsConfirmedOnVan) {
+        Alert.alert(
+          "Physical Return Confirmation Required",
+          "Please confirm that you have physically received and inspected the returned items on the van before completing delivery."
+        );
+        return;
+      }
     }
 
     if (isCreditOverLimit) {
@@ -374,13 +448,19 @@ export const OrderDeliveryModal: React.FC<OrderDeliveryModalProps> = ({
         animationType={isTablet ? "fade" : "slide"}
         onRequestClose={onClose}
       >
-        <View style={[styles.backdrop, isTablet && styles.backdropTablet]}>
+        <KeyboardAvoidingView
+          style={[styles.backdrop, isTablet && styles.backdropTablet]}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+        >
           <Pressable style={styles.backdropDismiss} onPress={onClose} />
 
           <View
             style={[
               styles.sheetContainer,
-              { backgroundColor: theme.surface },
+              {
+                backgroundColor: theme.surface,
+                paddingBottom: Math.max(insets.bottom, Spacing.lg)
+              },
               isTablet && {
                 width: modalMaxWidth,
                 borderRadius: BorderRadius.xl + 4,
@@ -391,9 +471,13 @@ export const OrderDeliveryModal: React.FC<OrderDeliveryModalProps> = ({
           >
             {/* Header */}
             <View style={[styles.header, { borderBottomColor: theme.border }]}>
-              <View>
-                <Text style={[styles.title, { color: theme.textPrimary }]}>Deliver Order</Text>
-                <Text style={[styles.subtitle, { color: theme.textSecondary }]}>{order.orderNo} • Reserved Stock Fulfillment</Text>
+              <View style={{ flex: 1, marginRight: Spacing.sm }}>
+                <Text style={[styles.title, { color: theme.textPrimary }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+                  Deliver Order
+                </Text>
+                <Text style={[styles.subtitle, { color: theme.textSecondary }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+                  {order.orderNo} • Reserved Stock Fulfillment
+                </Text>
               </View>
               <Pressable
                 onPress={onClose}
@@ -408,7 +492,11 @@ export const OrderDeliveryModal: React.FC<OrderDeliveryModalProps> = ({
               </Pressable>
             </View>
 
-            <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+            <ScrollView
+              contentContainerStyle={styles.scrollContent}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
               {/* Customer Box */}
               <View style={[styles.customerBox, { backgroundColor: theme.surfaceSubtle, borderColor: theme.border }]}>
                 <Text style={[styles.boxLabel, { color: theme.textMuted }]}>DELIVERY RECIPIENT</Text>
@@ -712,7 +800,7 @@ export const OrderDeliveryModal: React.FC<OrderDeliveryModalProps> = ({
               />
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Invoice Receipt Confirmation Modal */}
@@ -947,7 +1035,9 @@ const styles = StyleSheet.create({
     color: Colors.ink
   },
   paidInput: {
-    width: 120,
+    minWidth: 96,
+    maxWidth: 130,
+    flexShrink: 1,
     height: 38,
     backgroundColor: Colors.surface,
     borderWidth: 1,

@@ -3,13 +3,13 @@ import {
   Alert,
   Image,
   RefreshControl,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -45,7 +45,7 @@ const formatCurrency = (val?: number) =>
 
 export default function DashboardScreen() {
   const router = useRouter();
-  const { isTablet, isLargeTablet, contentMaxWidth } = useResponsive();
+  const { isSmallPhone, isTablet, isLargeTablet, contentMaxWidth, horizontalPadding } = useResponsive();
   const user = useAuthStore((state) => state.user);
   const { activeTrip, fetchActiveTrip } = useTripStore();
 
@@ -101,10 +101,11 @@ export default function DashboardScreen() {
     (closingData && closingData.status !== "none" && closingData.status !== undefined);
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={["left", "right"]} style={styles.safeArea}>
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
+          { paddingHorizontal: horizontalPadding },
           isTablet && { maxWidth: contentMaxWidth ?? 1080, alignSelf: "center", width: "100%" }
         ]}
         refreshControl={<RefreshControl refreshing={false} onRefresh={onRefresh} />}
@@ -112,17 +113,21 @@ export default function DashboardScreen() {
         {/* Top Header Row */}
         <View style={styles.headerRow}>
           <TouchableOpacity
-            style={styles.repInfo}
+            style={[styles.repInfo, { flex: 1, marginRight: Spacing.sm }]}
             onPress={() => router.push("/profile" as any)}
             activeOpacity={0.7}
             accessibilityRole="button"
             accessibilityLabel="Open Profile & Settings"
           >
-            <Text style={styles.greeting}>Good day,</Text>
-            <Text style={styles.repName}>{user?.name || "Representative"}</Text>
+            <Text style={styles.greeting} maxFontSizeMultiplier={1.2}>Good day,</Text>
+            <Text style={styles.repName} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+              {user?.name || "Representative"}
+            </Text>
             <View style={styles.dateRow}>
               <Calendar size={13} color={Colors.textMuted} style={{ marginRight: 4 }} />
-              <Text style={styles.dateText}>{currentDateFormatted}</Text>
+              <Text style={styles.dateText} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+                {currentDateFormatted}
+              </Text>
             </View>
           </TouchableOpacity>
 
@@ -187,65 +192,132 @@ export default function DashboardScreen() {
 
             <View style={[styles.kpiContainer, isLargeTablet && styles.kpiContainerWide]}>
               {/* Gross Sales */}
-              <Card style={[styles.kpiCard, isLargeTablet && styles.kpiCardWide, { borderLeftColor: Colors.leaf }]}>
+              <Card
+                style={[
+                  styles.kpiCard,
+                  isSmallPhone && styles.kpiCardCompact,
+                  isLargeTablet && styles.kpiCardWide,
+                  { borderLeftColor: Colors.leaf }
+                ]}
+              >
                 <View style={styles.kpiIconRow}>
-                  <Text style={styles.kpiLabel}>Net Sales</Text>
+                  <Text style={styles.kpiLabel} numberOfLines={1} maxFontSizeMultiplier={1.2}>Net Sales</Text>
                   <ShoppingCart size={16} color={Colors.leaf} />
                 </View>
-                <Text style={styles.kpiValue}>
+                <Text
+                  style={styles.kpiValue}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.78}
+                  maxFontSizeMultiplier={1.25}
+                >
                   {formatCurrency(closingData?.netSales || 0)}
                 </Text>
-                <Text style={styles.kpiSub}>Gross: {formatCurrency(closingData?.grossSales || 0)}</Text>
+                <Text style={styles.kpiSub} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+                  Gross: {formatCurrency(closingData?.grossSales || 0)}
+                </Text>
               </Card>
 
               {/* Collections */}
-              <Card style={[styles.kpiCard, isLargeTablet && styles.kpiCardWide, { borderLeftColor: Colors.success }]}>
+              <Card
+                style={[
+                  styles.kpiCard,
+                  isSmallPhone && styles.kpiCardCompact,
+                  isLargeTablet && styles.kpiCardWide,
+                  { borderLeftColor: Colors.success }
+                ]}
+              >
                 <View style={styles.kpiIconRow}>
-                  <Text style={styles.kpiLabel}>Cash In Hand</Text>
+                  <Text style={styles.kpiLabel} numberOfLines={1} maxFontSizeMultiplier={1.2}>Cash In Hand</Text>
                   <Banknote size={16} color={Colors.success} />
                 </View>
-                <Text style={[styles.kpiValue, { color: Colors.success }]}>
+                <Text
+                  style={[styles.kpiValue, { color: Colors.success }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.78}
+                  maxFontSizeMultiplier={1.25}
+                >
                   {formatCurrency(closingData?.netCashCollection || 0)}
                 </Text>
-                <Text style={styles.kpiSub}>
+                <Text style={styles.kpiSub} numberOfLines={1} maxFontSizeMultiplier={1.2}>
                   Expected: {formatCurrency(closingData?.expectedCollections?.cash ?? activeTrip?.expectedCollections?.cash ?? 0)}
                 </Text>
               </Card>
 
               {/* Cheques Collected */}
-              <Card style={[styles.kpiCard, isLargeTablet && styles.kpiCardWide, { borderLeftColor: "#6366f1" }]}>
+              <Card
+                style={[
+                  styles.kpiCard,
+                  isSmallPhone && styles.kpiCardCompact,
+                  isLargeTablet && styles.kpiCardWide,
+                  { borderLeftColor: "#6366f1" }
+                ]}
+              >
                 <View style={styles.kpiIconRow}>
-                  <Text style={styles.kpiLabel}>Cheques</Text>
+                  <Text style={styles.kpiLabel} numberOfLines={1} maxFontSizeMultiplier={1.2}>Cheques</Text>
                   <CreditCard size={16} color="#6366f1" />
                 </View>
-                <Text style={[styles.kpiValue, { color: "#4f46e5" }]}>
+                <Text
+                  style={[styles.kpiValue, { color: "#4f46e5" }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.78}
+                  maxFontSizeMultiplier={1.25}
+                >
                   {formatCurrency(closingData?.expectedCollections?.cheque ?? activeTrip?.expectedCollections?.cheque ?? 0)}
                 </Text>
-                <Text style={styles.kpiSub}>Pending clearance</Text>
+                <Text style={styles.kpiSub} numberOfLines={1} maxFontSizeMultiplier={1.2}>Pending clearance</Text>
               </Card>
 
               {/* Road Expenses */}
-              <Card style={[styles.kpiCard, isLargeTablet && styles.kpiCardWide, { borderLeftColor: Colors.clay }]}>
+              <Card
+                style={[
+                  styles.kpiCard,
+                  isSmallPhone && styles.kpiCardCompact,
+                  isLargeTablet && styles.kpiCardWide,
+                  { borderLeftColor: Colors.clay }
+                ]}
+              >
                 <View style={styles.kpiIconRow}>
-                  <Text style={styles.kpiLabel}>Expenses</Text>
+                  <Text style={styles.kpiLabel} numberOfLines={1} maxFontSizeMultiplier={1.2}>Expenses</Text>
                   <Fuel size={16} color={Colors.clay} />
                 </View>
-                <Text style={[styles.kpiValue, { color: Colors.clay }]}>
+                <Text
+                  style={[styles.kpiValue, { color: Colors.clay }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.78}
+                  maxFontSizeMultiplier={1.25}
+                >
                   {formatCurrency(closingData?.expenses || 0)}
                 </Text>
-                <Text style={styles.kpiSub}>Van & road costs</Text>
+                <Text style={styles.kpiSub} numberOfLines={1} maxFontSizeMultiplier={1.2}>Van & road costs</Text>
               </Card>
 
               {/* Market Returns */}
-              <Card style={[styles.kpiCard, isLargeTablet && styles.kpiCardWide, { borderLeftColor: "#f59e0b" }]}>
+              <Card
+                style={[
+                  styles.kpiCard,
+                  isSmallPhone && styles.kpiCardCompact,
+                  isLargeTablet && styles.kpiCardWide,
+                  { borderLeftColor: "#f59e0b" }
+                ]}
+              >
                 <View style={styles.kpiIconRow}>
-                  <Text style={styles.kpiLabel}>Returns</Text>
+                  <Text style={styles.kpiLabel} numberOfLines={1} maxFontSizeMultiplier={1.2}>Returns</Text>
                   <RotateCcw size={16} color="#d97706" />
                 </View>
-                <Text style={[styles.kpiValue, { color: "#d97706" }]}>
+                <Text
+                  style={[styles.kpiValue, { color: "#d97706" }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.78}
+                  maxFontSizeMultiplier={1.25}
+                >
                   {formatCurrency(closingData?.returns || 0)}
                 </Text>
-                <Text style={styles.kpiSub}>Customer returns</Text>
+                <Text style={styles.kpiSub} numberOfLines={1} maxFontSizeMultiplier={1.2}>Customer returns</Text>
               </Card>
             </View>
           </View>
@@ -527,13 +599,19 @@ const styles = StyleSheet.create({
     flexWrap: "nowrap"
   },
   kpiCard: {
-    flex: 1,
-    minWidth: "47%",
+    flexGrow: 1,
+    flexBasis: "46%",
+    minWidth: 145,
     padding: Spacing.md,
     borderLeftWidth: 4
   },
+  kpiCardCompact: {
+    flexBasis: "100%",
+    minWidth: "100%"
+  },
   kpiCardWide: {
-    minWidth: "23.5%"
+    flexBasis: "18%",
+    minWidth: 160
   },
   kpiIconRow: {
     flexDirection: "row",
@@ -565,7 +643,9 @@ const styles = StyleSheet.create({
     gap: Spacing.sm
   },
   actionCard: {
-    width: "48.5%",
+    flexGrow: 1,
+    flexBasis: "46%",
+    minWidth: 140,
     backgroundColor: Colors.surface,
     borderRadius: BorderRadius.xl,
     padding: Spacing.base,
@@ -579,10 +659,12 @@ const styles = StyleSheet.create({
     position: "relative"
   },
   actionCardMedium: {
-    width: "31.8%"
+    flexBasis: "30%",
+    minWidth: 180
   },
   actionCardWide: {
-    width: "23.8%"
+    flexBasis: "22%",
+    minWidth: 190
   },
   actionCardDisabled: {
     opacity: 0.65,

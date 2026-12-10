@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   FlatList,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,6 +12,7 @@ import {
   TouchableOpacity,
   View
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";
 import { AlertCircle, Check, Package, RotateCcw, Search, Tag, X } from "lucide-react-native";
 import { Product, ReturnItem } from "../../types";
@@ -44,6 +47,7 @@ export const MarketReturnModal: React.FC<MarketReturnModalProps> = ({
   onSave
 }) => {
   const { theme, isDark } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const { isTablet, modalMaxWidth } = useResponsive();
   const user = useAuthStore((state) => state.user);
 
@@ -207,13 +211,19 @@ export const MarketReturnModal: React.FC<MarketReturnModalProps> = ({
       animationType={isTablet ? "fade" : "slide"}
       onRequestClose={onClose}
     >
-      <View style={[styles.backdrop, isTablet && styles.backdropTablet]}>
+      <KeyboardAvoidingView
+        style={[styles.backdrop, isTablet && styles.backdropTablet]}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      >
         <Pressable style={styles.backdropDismiss} onPress={onClose} />
 
         <View
           style={[
             styles.sheetContainer,
-            { backgroundColor: theme.surface },
+            {
+              backgroundColor: theme.surface,
+              paddingBottom: Math.max(insets.bottom, Spacing.md)
+            },
             isTablet && {
               width: modalMaxWidth,
               borderRadius: BorderRadius.xl + 4,
@@ -503,7 +513,7 @@ export const MarketReturnModal: React.FC<MarketReturnModalProps> = ({
             </ScrollView>
           )}
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };

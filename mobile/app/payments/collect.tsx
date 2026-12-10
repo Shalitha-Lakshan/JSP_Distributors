@@ -5,7 +5,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   RefreshControl,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
@@ -13,6 +12,7 @@ import {
   TouchableOpacity,
   View
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -366,7 +366,7 @@ export default function CollectPaymentScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={["bottom", "left", "right"]} style={styles.safeArea}>
       {/* Top Header */}
       <View style={styles.headerBar}>
         <TouchableOpacity
@@ -381,15 +381,19 @@ export default function CollectPaymentScreen() {
         </TouchableOpacity>
 
         <View style={styles.headerTitleGroup}>
-          <Text style={styles.headerTitle}>Collect Payment</Text>
-          <Text style={styles.headerSubtitle}>Credit Settlement & Invoice Allocation</Text>
+          <Text style={styles.headerTitle} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+            Collect Payment
+          </Text>
+          <Text style={styles.headerSubtitle} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+            Credit Settlement & Invoice Allocation
+          </Text>
         </View>
 
         <View style={{ width: 28 }} />
       </View>
 
       <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={{ flex: 1 }}
       >
         <ScrollView

@@ -3,12 +3,12 @@ import {
   ActivityIndicator,
   FlatList,
   RefreshControl,
-  SafeAreaView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -70,7 +70,7 @@ export default function CustomerLedgerScreen() {
 
   if (isLoading) {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView edges={["bottom", "left", "right"]} style={styles.safeArea}>
         <View style={styles.centered}>
           <ActivityIndicator size="large" color={Colors.leaf} />
           <Text style={styles.loadingText}>Loading customer ledger...</Text>
@@ -81,7 +81,7 @@ export default function CustomerLedgerScreen() {
 
   if (isError || !ledgerData) {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView edges={["bottom", "left", "right"]} style={styles.safeArea}>
         <View style={styles.errorBox}>
           <AlertCircle size={36} color={Colors.danger} style={{ marginBottom: 8 }} />
           <Text style={styles.errorTitle}>Ledger Unavailable</Text>
@@ -102,7 +102,7 @@ export default function CustomerLedgerScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={["bottom", "left", "right"]} style={styles.safeArea}>
       {/* Top Header */}
       <View style={styles.headerBar}>
         <TouchableOpacity
@@ -196,6 +196,7 @@ export default function CustomerLedgerScreen() {
           keyExtractor={(item, idx) => `${item.ref}-${item.date}-${idx}`}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
           refreshControl={
             <RefreshControl
               refreshing={isRefetching}

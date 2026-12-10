@@ -456,7 +456,22 @@ const ReturnsPage = () => {
                       <div className="font-semibold text-ink">{formatDate(ret.createdAt)}</div>
                     </td>
                     <td className="p-4 font-mono font-semibold text-xs text-ink">
-                      {ret.invoiceNo}
+                      <div>{ret.invoiceNo}</div>
+                      <span
+                        className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider ${
+                          ret.returnSource === "booking"
+                            ? "bg-blue-100 text-blue-700"
+                            : ret.returnSource === "delivery"
+                            ? "bg-emerald-100 text-emerald-700"
+                            : "bg-slatewash text-ink/70"
+                        }`}
+                      >
+                        {ret.returnSource === "booking"
+                          ? "Booking"
+                          : ret.returnSource === "delivery"
+                          ? "Delivery"
+                          : "Direct"}
+                      </span>
                     </td>
                     <td className="p-4">
                       <div className="font-semibold text-ink">{ret.customer?.name || "Customer"}</div>
@@ -609,6 +624,21 @@ const ReturnsPage = () => {
                         <span className="font-mono text-xs font-semibold bg-slatewash/60 px-2.5 py-1 rounded-full text-ink">
                           {item.invoiceNo}
                         </span>
+                        {item.returnSource && (
+                          <div className="mt-1">
+                            <span
+                              className={`inline-block rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider ${
+                                item.returnSource === "booking"
+                                  ? "bg-blue-100 text-blue-700"
+                                  : item.returnSource === "delivery"
+                                  ? "bg-emerald-100 text-emerald-700"
+                                  : "bg-slatewash text-ink/70"
+                              }`}
+                            >
+                              {item.returnSource}
+                            </span>
+                          </div>
+                        )}
                       </td>
                       <td className="p-4">
                         <div className="font-semibold text-ink">{item.customer?.name || "Walk-in"}</div>

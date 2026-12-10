@@ -43,14 +43,14 @@ export const CartFloatingBar: React.FC = () => {
           <View style={styles.iconCircle}>
             <ShoppingBag size={18} color={Colors.textInverse} />
             <View style={styles.badge}>
-              <Text style={styles.badgeText}>{totalQty}</Text>
+              <Text style={styles.badgeText} maxFontSizeMultiplier={1.15}>{totalQty}</Text>
             </View>
           </View>
           <View style={styles.metaInfo}>
-            <Text style={styles.modeText}>
+            <Text style={styles.modeText} numberOfLines={1} maxFontSizeMultiplier={1.2}>
               {transactionMode === "order" ? "Van Pre-Order" : "Direct POS Sale"}
             </Text>
-            <Text style={styles.itemSummary}>
+            <Text style={styles.itemSummary} numberOfLines={1} maxFontSizeMultiplier={1.2}>
               {items.length} {items.length === 1 ? "line" : "lines"} ({totalQty} units)
             </Text>
           </View>
@@ -58,8 +58,16 @@ export const CartFloatingBar: React.FC = () => {
 
         <View style={styles.rightSection}>
           <View style={styles.amountBox}>
-            <Text style={styles.totalLabel}>TOTAL</Text>
-            <Text style={styles.totalAmount}>{formatLKR(subtotal)}</Text>
+            <Text style={styles.totalLabel} maxFontSizeMultiplier={1.15}>TOTAL</Text>
+            <Text
+              style={styles.totalAmount}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              maxFontSizeMultiplier={1.2}
+            >
+              {formatLKR(subtotal)}
+            </Text>
           </View>
           <View style={styles.arrowCircle}>
             <ChevronRight size={16} color={Colors.leaf} />
@@ -100,7 +108,10 @@ const styles = StyleSheet.create({
   },
   leftSection: {
     flexDirection: "row",
-    alignItems: "center"
+    alignItems: "center",
+    flex: 1,
+    flexShrink: 1,
+    marginRight: Spacing.sm
   },
   iconCircle: {
     width: 38,
@@ -110,7 +121,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     marginRight: Spacing.sm,
-    position: "relative"
+    position: "relative",
+    flexShrink: 0
   },
   badge: {
     position: "absolute",
@@ -132,7 +144,9 @@ const styles = StyleSheet.create({
     color: Colors.textInverse
   },
   metaInfo: {
-    justifyContent: "center"
+    justifyContent: "center",
+    flex: 1,
+    minWidth: 0
   },
   modeText: {
     fontSize: 10,
@@ -149,10 +163,12 @@ const styles = StyleSheet.create({
   rightSection: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Spacing.sm
+    gap: Spacing.sm,
+    flexShrink: 0
   },
   amountBox: {
-    alignItems: "flex-end"
+    alignItems: "flex-end",
+    maxWidth: 145
   },
   totalLabel: {
     fontSize: 8,

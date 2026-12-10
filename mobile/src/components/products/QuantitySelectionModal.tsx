@@ -1,12 +1,15 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AlertCircle, Package, Tag, X } from "lucide-react-native";
 import { FifoAllocation, Product, StockBatch } from "../../types";
 import { Badge } from "../common/Badge";
@@ -39,6 +42,7 @@ export const QuantitySelectionModal: React.FC<QuantitySelectionModalProps> = ({
   onAddToCart,
   cartQuantity = 0
 }) => {
+  const insets = useSafeAreaInsets();
   const { isTablet, modalMaxWidth } = useResponsive();
   const [quantity, setQuantity] = useState(1);
   const [liveBatches, setLiveBatches] = useState<StockBatch[]>(product?.batches || []);
@@ -129,12 +133,16 @@ export const QuantitySelectionModal: React.FC<QuantitySelectionModalProps> = ({
       animationType={isTablet ? "fade" : "slide"}
       onRequestClose={onClose}
     >
-      <View style={[styles.backdrop, isTablet && styles.backdropTablet]}>
+      <KeyboardAvoidingView
+        style={[styles.backdrop, isTablet && styles.backdropTablet]}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      >
         <Pressable style={styles.backdropDismiss} onPress={onClose} />
 
         <View
           style={[
             styles.sheetContainer,
+            { paddingBottom: Math.max(insets.bottom, Spacing.lg) },
             isTablet && {
               width: modalMaxWidth,
               borderRadius: BorderRadius.xl + 4,
@@ -146,8 +154,12 @@ export const QuantitySelectionModal: React.FC<QuantitySelectionModalProps> = ({
           {/* Header */}
           <View style={styles.header}>
             <View style={styles.headerTitleGroup}>
-              <Text style={styles.headerTitle}>Select Quantity</Text>
-              <Text style={styles.headerSubtitle}>Set unit count for order / sale</Text>
+              <Text style={styles.headerTitle} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+                Select Quantity
+              </Text>
+              <Text style={styles.headerSubtitle} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+                Set unit count for order / sale
+              </Text>
             </View>
             <Pressable
               onPress={onClose}
@@ -162,6 +174,11 @@ export const QuantitySelectionModal: React.FC<QuantitySelectionModalProps> = ({
               <X size={18} color={Colors.textPrimary} />
             </Pressable>
           </View>
+
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
 
           {/* Product Summary Card */}
           <View style={styles.productSummaryCard}>
@@ -268,6 +285,8 @@ export const QuantitySelectionModal: React.FC<QuantitySelectionModalProps> = ({
             )}
           </View>
 
+          </ScrollView>
+
           {/* Action Button */}
           <View style={styles.footer}>
             {canAdd ? (
@@ -297,7 +316,7 @@ export const QuantitySelectionModal: React.FC<QuantitySelectionModalProps> = ({
             )}
           </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };
@@ -320,7 +339,8 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surface,
     borderTopLeftRadius: BorderRadius.xl + 4,
     borderTopRightRadius: BorderRadius.xl + 4,
-    paddingBottom: Platform.OS === "ios" ? 34 : Spacing.xl,
+    maxHeight: "90%",
+    paddingBottom: Spacing.lg,
     shadowColor: Colors.ink,
     shadowOffset: { width: 0, height: -4 },
     shadowOpacity: 0.1,

@@ -3,12 +3,12 @@ import {
   ActivityIndicator,
   FlatList,
   RefreshControl,
-  SafeAreaView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -166,7 +166,7 @@ export default function CustomersScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={["left", "right"]} style={styles.safeArea}>
       <View
         style={[
           styles.container,
@@ -179,9 +179,11 @@ export default function CustomersScreen() {
       >
         {/* Header with Title and Add Button */}
         <View style={styles.header}>
-          <View>
-            <Text style={styles.title}>Customer Directory</Text>
-            <Text style={styles.subtitle}>
+          <View style={{ flex: 1, minWidth: 160, marginRight: Spacing.sm }}>
+            <Text style={styles.title} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+              Customer Directory
+            </Text>
+            <Text style={styles.subtitle} numberOfLines={1} maxFontSizeMultiplier={1.2}>
               {customers.length} registered retailer accounts & outlets
             </Text>
             <LastSyncedLabel timestamp={lastSyncedAt} />
@@ -195,19 +197,27 @@ export default function CustomersScreen() {
             accessibilityLabel="Add new customer"
           >
             <Plus size={16} color={Colors.textInverse} style={{ marginRight: 4 }} />
-            <Text style={styles.addBtnText}>New Customer</Text>
+            <Text style={styles.addBtnText} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+              New Customer
+            </Text>
           </TouchableOpacity>
         </View>
 
         {/* Directory KPI Summary Bar */}
         <View style={styles.metricsBar}>
           <View style={styles.metricItem}>
-            <Text style={styles.metricLabel}>OUTSTANDING RECEIVABLES</Text>
+            <Text style={styles.metricLabel} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+              OUTSTANDING RECEIVABLES
+            </Text>
             <Text
               style={[
                 styles.metricValue,
                 totalOutstanding > 0 ? styles.textDanger : styles.textClean
               ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
+              maxFontSizeMultiplier={1.25}
             >
               {formatLKR(totalOutstanding)}
             </Text>
@@ -216,8 +226,16 @@ export default function CustomersScreen() {
           <View style={styles.metricDivider} />
 
           <View style={styles.metricItem}>
-            <Text style={styles.metricLabel}>CREDIT ACCOUNTS</Text>
-            <Text style={styles.metricValue}>
+            <Text style={styles.metricLabel} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+              CREDIT ACCOUNTS
+            </Text>
+            <Text
+              style={styles.metricValue}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              maxFontSizeMultiplier={1.25}
+            >
               {typeCounts.credit || 0} active
             </Text>
           </View>
@@ -336,6 +354,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
+    flexWrap: "wrap",
+    gap: Spacing.sm,
     marginBottom: Spacing.sm
   },
   title: {

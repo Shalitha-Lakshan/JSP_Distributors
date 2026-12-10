@@ -100,7 +100,13 @@ export const Button: React.FC<ButtonProps> = ({
       ) : (
         <View style={styles.contentRow}>
           {icon && <View style={styles.iconWrapper}>{icon}</View>}
-          <Text style={[styles.baseText, getTextDynamicStyle(), !isInteractive && styles.disabledText]}>
+          <Text
+            style={[styles.baseText, getTextDynamicStyle(), !isInteractive && styles.disabledText]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
+            maxFontSizeMultiplier={1.2}
+          >
             {title}
           </Text>
         </View>
@@ -119,14 +125,16 @@ const styles = StyleSheet.create({
   contentRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center"
+    justifyContent: "center",
+    flexShrink: 1
   },
   iconWrapper: {
     marginRight: Spacing.sm
   },
   baseText: {
     fontWeight: "600",
-    letterSpacing: 0.2
+    letterSpacing: 0.2,
+    flexShrink: 1
   },
 
   // Variants

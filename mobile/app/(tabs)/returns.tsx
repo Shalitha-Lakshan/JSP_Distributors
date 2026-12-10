@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Alert,
   RefreshControl,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,6 +10,7 @@ import {
   TouchableOpacity,
   View
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -23,6 +23,7 @@ import {
   Truck
 } from "lucide-react-native";
 import { returnsApi } from "../../src/api/returns";
+import { API_BASE_URL } from "../../src/api/client";
 import { useTripStore } from "../../src/store/tripStore";
 import {
   CustomerReturn,
@@ -46,7 +47,7 @@ const getErrorMessage = (err: any) => {
   if (!err) return "Failed to retrieve trip returns from the server.";
   const status = err?.status ?? err?.response?.status ?? err?.originalError?.response?.status;
   if (status === 404) {
-    return "Returns service endpoint returned HTTP 404 (Route not found). Please check that the server has the returns module deployed.";
+    return `Returns service endpoint returned HTTP 404 (Route not found) on ${API_BASE_URL}. Please ensure the mobile app is pointing to a server with the updated returns module deployed.`;
   }
   if (status === 403) {
     return "Access denied (HTTP 403). Sales Representatives can only access returns from their currently active trip.";
@@ -67,7 +68,7 @@ type SourceFilter = "all" | "direct" | "booking" | "delivery";
 export default function TripReturnsScreen() {
   const router = useRouter();
   const { theme, isDark } = useAppTheme();
-  const { isTablet, contentMaxWidth } = useResponsive();
+  const { isSmallPhone, isTablet, contentMaxWidth, horizontalPadding } = useResponsive();
   const {
     activeTrip,
     isLoading: isTripLoading,
@@ -256,13 +257,15 @@ export default function TripReturnsScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>
+    <SafeAreaView edges={["left", "right"]} style={[styles.safeArea, { backgroundColor: theme.background }]}>
       {/* 1. Header Section */}
       <View style={[styles.headerContainer, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
         <View style={styles.headerTopRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>Trip Returns</Text>
-            <Text style={[styles.headerSubtitle, { color: theme.textSecondary }]}>
+          <View style={{ flex: 1, marginRight: Spacing.sm }}>
+            <Text style={[styles.headerTitle, { color: theme.textPrimary }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+              Trip Returns
+            </Text>
+            <Text style={[styles.headerSubtitle, { color: theme.textSecondary }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
               Returns collected during your active trip
             </Text>
           </View>
@@ -279,7 +282,9 @@ export default function TripReturnsScreen() {
             accessibilityLabel="Add Return"
           >
             <Plus size={16} color="#ffffff" style={{ marginRight: 4 }} />
-            <Text style={styles.addReturnButtonText}>Add Return</Text>
+            <Text style={styles.addReturnButtonText} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+              Add Return
+            </Text>
           </TouchableOpacity>
         </View>
 
@@ -313,8 +318,10 @@ export default function TripReturnsScreen() {
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
+          { paddingHorizontal: horizontalPadding },
           isTablet && { maxWidth: contentMaxWidth ?? 960, alignSelf: "center", width: "100%" }
         ]}
+        keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
             refreshing={isRefetchingReturns}
@@ -324,17 +331,25 @@ export default function TripReturnsScreen() {
         }
       >
         {/* 2. Two KPI Cards (Derived from Authoritative Trip Returns Data) */}
-        <View style={styles.kpiGrid}>
+        <View style={[styles.kpiGrid, isSmallPhone && { flexDirection: "column" }]}>
           {/* Card 1: Collected Return Units */}
           <Card style={[styles.kpiCard, { borderLeftColor: theme.leaf }]}>
             <View style={styles.kpiIconRow}>
-              <Text style={[styles.kpiLabel, { color: theme.textSecondary }]}>Collected Units</Text>
+              <Text style={[styles.kpiLabel, { color: theme.textSecondary }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+                Collected Units
+              </Text>
               <Package size={18} color={theme.leaf} />
             </View>
-            <Text style={[styles.kpiValue, { color: theme.textPrimary }]}>
+            <Text
+              style={[styles.kpiValue, { color: theme.textPrimary }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              maxFontSizeMultiplier={1.25}
+            >
               {totalUnits}
             </Text>
-            <Text style={[styles.kpiSub, { color: theme.textMuted }]}>
+            <Text style={[styles.kpiSub, { color: theme.textMuted }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
               {hasActiveTrip ? "Physically collected on trip" : "Start a trip to collect"}
             </Text>
           </Card>
@@ -342,13 +357,21 @@ export default function TripReturnsScreen() {
           {/* Card 2: Total Return Value */}
           <Card style={[styles.kpiCard, { borderLeftColor: theme.clay }]}>
             <View style={styles.kpiIconRow}>
-              <Text style={[styles.kpiLabel, { color: theme.textSecondary }]}>Total Return Value</Text>
+              <Text style={[styles.kpiLabel, { color: theme.textSecondary }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+                Total Return Value
+              </Text>
               <Coins size={18} color={theme.clay} />
             </View>
-            <Text style={[styles.kpiValue, { color: theme.clay }]}>
+            <Text
+              style={[styles.kpiValue, { color: theme.clay }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
+              maxFontSizeMultiplier={1.25}
+            >
               {formatCurrency(totalValue)}
             </Text>
-            <Text style={[styles.kpiSub, { color: theme.textMuted }]}>
+            <Text style={[styles.kpiSub, { color: theme.textMuted }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
               {hasActiveTrip ? "At agreed return rates" : "Customer billing rate"}
             </Text>
           </Card>
@@ -457,7 +480,7 @@ export default function TripReturnsScreen() {
               size="md"
               icon={<Truck size={16} color="#ffffff" />}
               onPress={() => router.push("/trips/start" as any)}
-              style={{ marginTop: Spacing.lg, minWidth: 220 }}
+              style={{ marginTop: Spacing.lg, width: "100%", maxWidth: 260 }}
             />
           </Card>
         ) : isErrorReturns ? (
@@ -478,7 +501,7 @@ export default function TripReturnsScreen() {
               size="md"
               icon={<RotateCcw size={16} color="#ffffff" />}
               onPress={() => refetchReturns()}
-              style={{ marginTop: Spacing.lg, minWidth: 200 }}
+              style={{ marginTop: Spacing.lg, width: "100%", maxWidth: 260 }}
             />
           </Card>
         ) : isLoadingReturns && (!tripReturns || tripReturns.length === 0) ? (
@@ -563,8 +586,14 @@ export default function TripReturnsScreen() {
                       </View>
                     </View>
 
-                    <View style={{ alignItems: "flex-end" }}>
-                      <Text style={[styles.slipTotal, { color: theme.clay }]}>
+                    <View style={{ alignItems: "flex-end", maxWidth: "45%" }}>
+                      <Text
+                        style={[styles.slipTotal, { color: theme.clay }]}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.8}
+                        maxFontSizeMultiplier={1.25}
+                      >
                         {formatCurrency(ret.returnTotal)}
                       </Text>
                       <View style={{ marginTop: 4, flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 4 }}>

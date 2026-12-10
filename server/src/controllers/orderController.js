@@ -204,11 +204,17 @@ const createOrder = async (req, res) => {
   const {
     customer,
     items = [],
-    returns = [],
+    returns: bodyReturns,
+    returnItems: bodyReturnItems,
     discountPercent = 0,
     discount,
     idempotencyKey
   } = req.body;
+  const returns = Array.isArray(bodyReturns)
+    ? bodyReturns
+    : Array.isArray(bodyReturnItems)
+    ? bodyReturnItems
+    : [];
 
   if (!items.length) {
     return res.status(400).json({ message: "No items provided" });
@@ -577,7 +583,9 @@ const getOrder = async (req, res) => {
 };
 
 const updateOrder = async (req, res) => {
-  const { items = [], customer, discount, returns } = req.body;
+  const { items = [], customer, discount, returns: bodyReturns, returnItems: bodyReturnItems } = req.body;
+  const incomingReturns =
+    bodyReturns !== undefined ? bodyReturns : bodyReturnItems !== undefined ? bodyReturnItems : undefined;
   const order = await Order.findById(req.params.id);
 
   if (!order) {
@@ -595,12 +603,48 @@ const updateOrder = async (req, res) => {
   const discountVal = discount !== undefined ? Number(discount || 0) : order.discount || 0;
   
   let returnTotalVal = order.returnTotal || 0;
-  if (returns !== undefined) {
-    order.returns = returns;
-    returnTotalVal = returns.reduce(
-      (sum, item) => sum + (item.returnTotal || item.quantity * item.returnPrice || 0),
-      0
-    );
+  if (incomingReturns !== undefined) {
+    const normalizedReturns = [];
+    for (const r of Array.isArray(incomingReturns) ? incomingReturns : []) {
+      const qty = Number(r.quantity || 0);
+      const price = Number(r.returnPrice || 0);
+      if (qty <= 0 || isNaN(qty)) {
+        return res.status(400).json({ message: `Invalid quantity for return item ${r.itemName || r.itemCode}.` });
+      }
+      if (price <= 0 || isNaN(price)) {
+        return res.status(400).json({ message: `Return unit price for ${r.itemName || r.itemCode} must be greater than zero.` });
+      }
+      if (r.productId || r.itemCode) {
+        const prod = r.productId
+          ? await Product.findById(r.productId)
+          : await Product.findOne({ itemCode: r.itemCode });
+        if (prod && typeof prod.currentSellingPrice === "number" && price > prod.currentSellingPrice) {
+          return res.status(400).json({
+            message: `Return unit price (Rs. ${price.toFixed(2)}) for "${prod.displayName || prod.productName}" cannot exceed catalogue selling price (Rs. ${prod.currentSellingPrice.toFixed(2)}).`
+          });
+        }
+      }
+      const lineTotal = Math.round(qty * price * 100) / 100;
+      const isCollected = Boolean(r.returnId) || r.collectionStatus === "collected" || Boolean(r.collectionConfirmed);
+      normalizedReturns.push({
+        productId: r.productId,
+        itemCode: r.itemCode,
+        itemName: r.itemName,
+        quantity: qty,
+        returnPrice: price,
+        returnTotal: lineTotal,
+        condition: r.condition || "resellable",
+        reason: r.reason || (isCollected ? "Collected at booking" : "Proposed market return"),
+        originalInvoiceNo: r.originalInvoiceNo || "",
+        collectionStatus: isCollected ? "collected" : "proposed",
+        collectionConfirmed: isCollected,
+        returnId: r.returnId || undefined,
+        collectedAt: isCollected ? (r.collectedAt || new Date()) : undefined
+      });
+    }
+    order.returns = normalizedReturns;
+    order.returnItems = normalizedReturns;
+    returnTotalVal = normalizedReturns.reduce((sum, item) => sum + item.returnTotal, 0);
   }
 
   order.discount = discountVal;
@@ -876,6 +920,33 @@ const cancelOrder = async (req, res) => {
         currentOrder.cancellationReason = reason;
         currentOrder.cancelledBy = req.user?._id;
         currentOrder.cancelledAt = new Date();
+        // Void any proposed (not physically collected) return lines on cancelled order
+        (currentOrder.returns || []).forEach((r) => {
+          if (r.collectionStatus !== "collected") {
+            r.collectionStatus = "voided";
+          }
+        });
+        (currentOrder.returnItems || []).forEach((r) => {
+          if (r.collectionStatus !== "collected") {
+            r.collectionStatus = "voided";
+          }
+        });
+
+        await Return.updateMany(
+          {
+            orderId: currentOrder._id,
+            collectionStatus: "proposed",
+            inspectionStatus: "pending_inspection"
+          },
+          {
+            $set: {
+              collectionStatus: "voided",
+              financialAdjustmentStatus: "voided",
+              updatedBy: req.user?._id
+            }
+          },
+          { session }
+        );
 
         await currentOrder.save({ session });
         await session.commitTransaction();
@@ -889,6 +960,21 @@ const cancelOrder = async (req, res) => {
       }
     } else {
       // Standalone MongoDB (Controlled Atomic State Lock & Rollback Protection)
+      const updatedReturnsOnCancel = (order.returns || []).map((r) => {
+        const obj = typeof r.toObject === "function" ? r.toObject() : { ...r };
+        if (obj.collectionStatus !== "collected") {
+          obj.collectionStatus = "voided";
+        }
+        return obj;
+      });
+      const updatedReturnItemsOnCancel = (order.returnItems || []).map((r) => {
+        const obj = typeof r.toObject === "function" ? r.toObject() : { ...r };
+        if (obj.collectionStatus !== "collected") {
+          obj.collectionStatus = "voided";
+        }
+        return obj;
+      });
+
       const currentOrder = await Order.findOneAndUpdate(
         { _id: req.params.id, orderStatus: "pending_delivery" },
         {
@@ -897,7 +983,9 @@ const cancelOrder = async (req, res) => {
             stockReserved: false,
             cancellationReason: reason,
             cancelledBy: req.user?._id,
-            cancelledAt: new Date()
+            cancelledAt: new Date(),
+            returns: updatedReturnsOnCancel,
+            returnItems: updatedReturnItemsOnCancel
           }
         },
         { new: true }
@@ -920,6 +1008,20 @@ const cancelOrder = async (req, res) => {
         if (order.stockReserved && order.items && order.items.length > 0) {
           await restoreReservedStock(order.items);
         }
+        await Return.updateMany(
+          {
+            orderId: currentOrder._id,
+            collectionStatus: "proposed",
+            inspectionStatus: "pending_inspection"
+          },
+          {
+            $set: {
+              collectionStatus: "voided",
+              financialAdjustmentStatus: "voided",
+              updatedBy: req.user?._id
+            }
+          }
+        );
       } catch (restoreErr) {
         // Rollback status if batch restoration throws
         await Order.findByIdAndUpdate(req.params.id, {
@@ -957,7 +1059,8 @@ const deleteOrder = async (req, res) => {
 const deliverOrder = async (req, res) => {
   const {
     items = [],
-    returns = [],
+    returns: bodyReturns,
+    returnItems: bodyReturnItems,
     discount,
     discountPercent,
     paidAmount = 0,
@@ -1052,7 +1155,30 @@ const deliverOrder = async (req, res) => {
     return res.status(400).json({ message: "Delivered item does not exist in order" });
   }
   // Normalize and strictly validate confirmed market returns
-  const inputReturns = (returns && returns.length > 0) ? returns : (order.returns || []);
+  const existingOrderReturns =
+    Array.isArray(order.returns) && order.returns.length > 0
+      ? order.returns
+      : Array.isArray(order.returnItems)
+      ? order.returnItems
+      : [];
+
+  const inputReturns = Array.isArray(bodyReturns)
+    ? bodyReturns
+    : Array.isArray(bodyReturnItems)
+    ? bodyReturnItems
+    : existingOrderReturns;
+
+  // Lookup map of already-collected booking returns to prevent duplicate Return creation
+  const existingCollectedByKey = new Map();
+  existingOrderReturns.forEach((er) => {
+    if (er.returnId && er.collectionStatus === "collected") {
+      const key = `${er.itemCode}::${er.condition || "resellable"}`;
+      if (!existingCollectedByKey.has(key)) {
+        existingCollectedByKey.set(key, er.returnId);
+      }
+    }
+  });
+
   const validatedReturns = [];
   for (const r of inputReturns) {
     const qty = Number(r.quantity || 0);
@@ -1079,6 +1205,9 @@ const deliverOrder = async (req, res) => {
     }
 
     const itemReturnTotal = Math.round(qty * price * 100) / 100;
+    const cond = r.condition || "resellable";
+    const matchedBookingReturnId =
+      r.returnId || existingCollectedByKey.get(`${r.itemCode}::${cond}`) || undefined;
 
     validatedReturns.push({
       productId: r.productId,
@@ -1087,10 +1216,10 @@ const deliverOrder = async (req, res) => {
       quantity: qty,
       returnPrice: price,
       returnTotal: itemReturnTotal,
-      condition: r.condition || "resellable",
+      condition: cond,
       reason: r.reason || "Delivered market return",
       originalInvoiceNo: r.originalInvoiceNo || "",
-      returnId: r.returnId || undefined,
+      returnId: matchedBookingReturnId,
       collectionStatus: "collected",
       collectionConfirmed: true,
       collectedAt: r.collectedAt || new Date()
@@ -1153,7 +1282,7 @@ const deliverOrder = async (req, res) => {
       orderId: order._id,
       skipProductStockUpdate: order.stockReserved,
       skipBatchUpdate: order.stockReserved,
-      tripId: activeTrip ? activeTrip._id : undefined
+      tripId: activeTrip ? activeTrip._id : (order.tripId || undefined)
     });
 
     if (activeTrip) {
@@ -1233,9 +1362,16 @@ const deliverOrder = async (req, res) => {
       order.chequeNo = chequeNo;
       if (chequeDate) order.chequeDate = new Date(chequeDate);
     }
+    // Sync 1:1 returnId references created during sale creation back onto order.returns[] & order.returnItems[]
+    const syncedOrderReturns = validatedReturns.map((retLine, idx) => ({
+      ...retLine,
+      returnId: retLine.returnId || sale.returns?.[idx]?.returnId || undefined
+    }));
+
     order.deliveryDate = new Date();
     order.saleId = sale._id;
-    order.returns = validatedReturns;
+    order.returns = syncedOrderReturns;
+    order.returnItems = syncedOrderReturns;
     order.orderTotal = sale.orderTotal;
     order.returnTotal = sale.returnTotal;
     order.discount = sale.discount;

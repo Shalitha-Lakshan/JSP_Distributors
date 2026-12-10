@@ -12,8 +12,9 @@ const TripSession = require("../models/TripSession");
  */
 exports.getPendingReturns = async (req, res) => {
   try {
-    // Find returns that contain at least one item that is not dispatched
+    // Find non-voided returns that contain at least one item that is not dispatched
     const returns = await Return.find({
+      collectionStatus: { $ne: "voided" },
       $or: [
         { "items.status": { $ne: "dispatched" } },
         { status: "pending" } // Fallback for old documents
@@ -30,11 +31,32 @@ exports.getPendingReturns = async (req, res) => {
     const pendingItems = [];
     returns.forEach((ret) => {
       ret.items.forEach((item) => {
-        // We consider an item pending if its status is not 'dispatched'
+        // We consider an item pending dispatch if its status is not 'dispatched'
+        // and not 100% approved/restocked into sellable warehouse inventory
         if (item.status !== "dispatched") {
+          const restockedQty = Number(item.approvedResellableQty || 0);
+          const rejectedQty = Number(item.rejectedQty || 0);
+          if (
+            item.inspectionStatus === "approved" &&
+            restockedQty >= item.quantity &&
+            rejectedQty === 0
+          ) {
+            return;
+          }
+
+          const dispatchableQty =
+            rejectedQty > 0 ? rejectedQty : Math.max(0, item.quantity - restockedQty);
+          if (dispatchableQty <= 0) {
+            return;
+          }
+
+          const dispatchTotal = Math.round(dispatchableQty * Number(item.returnPrice || 0) * 100) / 100;
+
           pendingItems.push({
             returnId: ret._id,
             invoiceNo: ret.invoiceNo,
+            orderNo: ret.orderNo,
+            returnSource: ret.returnSource || "direct",
             customer: ret.customer,
             createdAt: ret.createdAt,
             productId: item.productId?._id || item.productId,
@@ -42,9 +64,13 @@ exports.getPendingReturns = async (req, res) => {
             supplier: item.productId?.supplier || "Ruhunu Foods",
             itemCode: item.itemCode,
             itemName: item.itemName,
-            quantity: item.quantity,
+            quantity: dispatchableQty,
+            originalQuantity: item.quantity,
+            approvedResellableQty: restockedQty,
+            rejectedQty,
+            inspectionStatus: item.inspectionStatus || ret.inspectionStatus || "pending_inspection",
             returnPrice: item.returnPrice,
-            returnTotal: item.returnTotal || (item.quantity * item.returnPrice),
+            returnTotal: dispatchTotal,
             condition: item.condition,
             reason: item.reason,
             originalInvoiceNo: item.originalInvoiceNo || ret.invoiceNo,
@@ -107,7 +133,7 @@ exports.dispatchToSupplier = async (req, res) => {
 
       // Find the parent customer return document
       const retDoc = await Return.findById(returnId);
-      if (!retDoc) continue;
+      if (!retDoc || retDoc.collectionStatus === "voided") continue;
 
       // Find the specific item in the items array
       const itemToUpdate = retDoc.items.find(
@@ -118,26 +144,34 @@ exports.dispatchToSupplier = async (req, res) => {
         continue; // Skip if not found or already dispatched
       }
 
+      const restockedQty = Number(itemToUpdate.approvedResellableQty || 0);
+      const rejectedQty = Number(itemToUpdate.rejectedQty || 0);
+      const dispatchQty =
+        rejectedQty > 0 ? rejectedQty : Math.max(0, itemToUpdate.quantity - restockedQty);
+      if (dispatchQty <= 0) {
+        continue; // Fully approved & restocked into sellable warehouse stock
+      }
+
       // Mark item as dispatched
       itemToUpdate.status = "dispatched";
       itemToUpdate.supplierInvoiceNo = supplierInvoiceNo;
       itemToUpdate.dispatchedAt = new Date();
 
       // Aggregate item details for the SupplierReturn invoice
-      const itemTotal = itemToUpdate.returnTotal || (itemToUpdate.quantity * itemToUpdate.returnPrice);
-      totalAmount += itemTotal;
+      const itemTotal = Math.round(dispatchQty * Number(itemToUpdate.returnPrice || 0) * 100) / 100;
+      totalAmount = Math.round((totalAmount + itemTotal) * 100) / 100;
 
       const mapKey = `${itemCode}-${condition}`;
       if (aggregatedItemsMap.has(mapKey)) {
         const existing = aggregatedItemsMap.get(mapKey);
-        existing.quantity += itemToUpdate.quantity;
-        existing.returnTotal += itemTotal;
+        existing.quantity += dispatchQty;
+        existing.returnTotal = Math.round((existing.returnTotal + itemTotal) * 100) / 100;
       } else {
         aggregatedItemsMap.set(mapKey, {
           productId: itemToUpdate.productId,
           itemCode: itemToUpdate.itemCode,
           itemName: itemToUpdate.itemName,
-          quantity: itemToUpdate.quantity,
+          quantity: dispatchQty,
           returnPrice: itemToUpdate.returnPrice,
           returnTotal: itemTotal,
           condition: itemToUpdate.condition,
@@ -238,8 +272,11 @@ exports.createCustomerReturn = async (req, res) => {
       return res.status(400).json({ message: "The selected invoice does not belong to this customer." });
     }
 
-    // Fetch existing returns for this invoice to calculate previously returned quantities
-    const existingReturns = await Return.find({ invoiceNo: sale.invoiceNo });
+    // Fetch existing non-voided returns for this invoice to calculate previously returned quantities
+    const existingReturns = await Return.find({
+      invoiceNo: sale.invoiceNo,
+      collectionStatus: { $ne: "voided" }
+    });
     const returnQtyMap = {};
     existingReturns.forEach((ret) => {
       (ret.items || []).forEach((it) => {
@@ -354,7 +391,8 @@ exports.createCustomerReturn = async (req, res) => {
       handoverStatus: "pending_handover",
       inspectionStatus: "pending_inspection",
       financialAdjustmentRef: sale.invoiceNo,
-      financialAdjustmentStatus: "applied"
+      financialAdjustmentStatus: "applied",
+      createdBy: req.user._id
     });
 
     const populated = await Return.findById(newReturn._id)
@@ -386,7 +424,10 @@ exports.getEligibleInvoices = async (req, res) => {
     const eligibleInvoices = [];
 
     for (const sale of sales) {
-      const returnsForSale = await Return.find({ invoiceNo: sale.invoiceNo });
+      const returnsForSale = await Return.find({
+        invoiceNo: sale.invoiceNo,
+        collectionStatus: { $ne: "voided" }
+      });
       const returnQtyMap = {};
       returnsForSale.forEach((ret) => {
         (ret.items || []).forEach((it) => {
@@ -688,7 +729,9 @@ exports.getCustomerReturns = async (req, res) => {
       }
     }
 
-    const filter = {};
+    const filter = {
+      collectionStatus: { $ne: "voided" }
+    };
     if (customerId) filter.customer = customerId;
     if (invoiceNo) filter.invoiceNo = new RegExp(invoiceNo, "i");
     if (orderNo) filter.orderNo = new RegExp(orderNo, "i");
@@ -799,6 +842,7 @@ exports.getCustomerReturns = async (req, res) => {
 exports.getPendingInspectionReturns = async (req, res) => {
   try {
     const filter = {
+      collectionStatus: { $ne: "voided" },
       $or: [
         { inspectionStatus: "pending_inspection" },
         { inspectionStatus: { $exists: false } },
@@ -852,6 +896,10 @@ exports.inspectReturn = async (req, res) => {
       return res.status(404).json({ message: "Return record not found." });
     }
 
+    if (returnDoc.collectionStatus === "voided") {
+      return res.status(400).json({ message: "This return record has been voided and cannot be inspected." });
+    }
+
     if (returnDoc.inspectionStatus === "approved" || returnDoc.inspectionStatus === "rejected") {
       return res.status(400).json({ message: "This return document has already been fully inspected and finalized." });
     }
@@ -860,8 +908,20 @@ exports.inspectReturn = async (req, res) => {
     const stockBatchesCreated = [];
 
     for (const insp of inspections) {
-      const { itemCode, approvedResellableQty = 0, rejectedQty = 0, rejectionReason } = insp;
-      const targetItem = returnDoc.items.find((it) => it.itemCode === itemCode);
+      const { itemCode, condition, approvedResellableQty = 0, rejectedQty = 0, rejectionReason } = insp;
+      const targetItem =
+        (condition
+          ? returnDoc.items.find(
+              (it) =>
+                it.itemCode === itemCode &&
+                it.condition === condition &&
+                (!it.inspectionStatus || it.inspectionStatus === "pending_inspection")
+            ) || returnDoc.items.find((it) => it.itemCode === itemCode && it.condition === condition)
+          : returnDoc.items.find(
+              (it) =>
+                it.itemCode === itemCode &&
+                (!it.inspectionStatus || it.inspectionStatus === "pending_inspection")
+            ) || returnDoc.items.find((it) => it.itemCode === itemCode));
 
       if (!targetItem) {
         return res.status(400).json({ message: `Item with code "${itemCode}" not found in return ${returnDoc.invoiceNo}.` });
@@ -973,6 +1033,7 @@ exports.inspectReturn = async (req, res) => {
 exports.getInspectionHistory = async (req, res) => {
   try {
     const filter = {
+      collectionStatus: { $ne: "voided" },
       inspectionStatus: { $in: ["approved", "partially_approved", "rejected"] }
     };
 
@@ -998,7 +1059,9 @@ exports.getInspectionHistory = async (req, res) => {
 exports.getReturnsSummary = async (req, res) => {
   try {
     const { period, tripId, startDate, endDate, month } = req.query;
-    const filter = {};
+    const filter = {
+      collectionStatus: { $ne: "voided" }
+    };
 
     if (req.user?.role === "rep") {
       const repActiveTrip = await TripSession.findOne({
@@ -1139,8 +1202,9 @@ exports.getMonthlySupplierSummary = async (req, res) => {
     const startOfMonth = new Date(year, m - 1, 1, 0, 0, 0, 0);
     const endOfMonth = new Date(year, m, 0, 23, 59, 59, 999);
 
-    // 1. Fetch all returns created in this month
+    // 1. Fetch all non-voided returns created in this month
     const monthlyReturns = await Return.find({
+      collectionStatus: { $ne: "voided" },
       createdAt: { $gte: startOfMonth, $lte: endOfMonth }
     })
       .populate("customer", "name code")

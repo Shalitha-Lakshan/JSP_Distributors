@@ -4,13 +4,13 @@ import {
   Alert,
   Linking,
   RefreshControl,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -141,7 +141,7 @@ export default function CustomerProfileScreen() {
 
   if (isLoadingCustomer) {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView edges={["bottom", "left", "right"]} style={styles.safeArea}>
         <View style={styles.centered}>
           <ActivityIndicator size="large" color={Colors.leaf} />
           <Text style={styles.loadingText}>Loading customer profile...</Text>
@@ -152,7 +152,7 @@ export default function CustomerProfileScreen() {
 
   if (isCustomerError || !customer) {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView edges={["bottom", "left", "right"]} style={styles.safeArea}>
         <View style={styles.errorBox}>
           <AlertCircle size={36} color={Colors.danger} style={{ marginBottom: 8 }} />
           <Text style={styles.errorTitle}>Customer Not Found</Text>
@@ -177,7 +177,7 @@ export default function CustomerProfileScreen() {
   const totalUnpaidDue = unpaidInvoices.reduce((sum, inv) => sum + (inv.dueAmount || 0), 0);
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={["bottom", "left", "right"]} style={styles.safeArea}>
       {/* Top Header */}
       <View style={styles.headerBar}>
         <TouchableOpacity

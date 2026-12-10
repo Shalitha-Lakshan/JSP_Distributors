@@ -69,8 +69,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       {/* Top Meta Row: Item Code & Supplier Badge */}
       <View style={styles.topRow}>
         <View style={[styles.itemCodeContainer, { backgroundColor: theme.surfaceSubtle, borderColor: theme.border }]}>
-          <Text style={[styles.itemCodeLabel, { color: theme.textMuted }]}>ITEM</Text>
-          <Text style={[styles.itemCodeValue, { color: theme.textPrimary }]}>{product.itemCode}</Text>
+          <Text style={[styles.itemCodeLabel, { color: theme.textMuted }]} maxFontSizeMultiplier={1.15}>ITEM</Text>
+          <Text style={[styles.itemCodeValue, { color: theme.textPrimary }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+            {product.itemCode}
+          </Text>
         </View>
 
         <View style={styles.badgeGroup}>
@@ -102,18 +104,26 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
       {/* Product Title and Variant */}
       <View style={styles.titleContainer}>
-        <Text style={[styles.productName, { color: theme.textPrimary }, isOutOfStock && styles.textMuted]} numberOfLines={2}>
+        <Text
+          style={[styles.productName, { color: theme.textPrimary }, isOutOfStock && styles.textMuted]}
+          numberOfLines={2}
+          maxFontSizeMultiplier={1.25}
+        >
           {product.displayName || product.productName}
         </Text>
         <View style={styles.pillRow}>
           {product.variant ? (
             <View style={[styles.variantPill, { backgroundColor: theme.surfaceSubtle, borderColor: theme.border }]}>
-              <Text style={[styles.variantText, { color: theme.textSecondary }]}>{product.variant}</Text>
+              <Text style={[styles.variantText, { color: theme.textSecondary }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+                {product.variant}
+              </Text>
             </View>
           ) : null}
           {categoryName ? (
             <View style={[styles.categoryPill, { backgroundColor: theme.surfaceSubtle, borderColor: theme.border }]}>
-              <Text style={[styles.categoryText, { color: theme.textSecondary }]}>{categoryName}</Text>
+              <Text style={[styles.categoryText, { color: theme.textSecondary }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+                {categoryName}
+              </Text>
             </View>
           ) : null}
         </View>
@@ -122,7 +132,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       {/* Bottom Pricing & Stock Row */}
       <View style={styles.bottomRow}>
         <View style={styles.priceColumn}>
-          <Text style={[styles.priceLabel, { color: theme.textMuted }]}>
+          <Text style={[styles.priceLabel, { color: theme.textMuted }]} numberOfLines={1} maxFontSizeMultiplier={1.15}>
             {product.hasMultiplePrices ? "FIFO BILLING" : "BILLING PRICE"}
           </Text>
           {hasValidBillingPrice ? (
@@ -132,20 +142,28 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 { color: isDark ? theme.leafLight || "#4ade80" : Colors.leaf },
                 isOutOfStock && styles.priceValueMuted
               ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
+              maxFontSizeMultiplier={1.25}
             >
               {product.hasMultiplePrices && product.minBillingPrice !== undefined
                 ? `From ${formatLKR(product.minBillingPrice)}`
                 : formatLKR(billingPrice!)}
             </Text>
           ) : (
-            <Text style={[styles.priceUnavailableText, { color: theme.danger }]}>
+            <Text style={[styles.priceUnavailableText, { color: theme.danger }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
               Billing Price Unavailable
             </Text>
           )}
         </View>
 
         <View style={styles.stockColumn}>
-          <Text style={[styles.stockLabel, { color: theme.textSecondary }, isOutOfStock && { color: theme.danger }]}>
+          <Text
+            style={[styles.stockLabel, { color: theme.textSecondary }, isOutOfStock && { color: theme.danger }]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.2}
+          >
             {isOffline
               ? `Last known: ${product.totalStock} units`
               : product.totalStock > 0
@@ -221,7 +239,8 @@ const styles = StyleSheet.create({
   topRow: {
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "center",
+    alignItems: "flex-start",
+    gap: Spacing.xs,
     marginBottom: Spacing.sm
   },
   itemCodeContainer: {
@@ -232,7 +251,8 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: BorderRadius.sm,
     borderWidth: 1,
-    borderColor: Colors.slatewash
+    borderColor: Colors.slatewash,
+    flexShrink: 0
   },
   itemCodeLabel: {
     fontSize: 9,
@@ -250,6 +270,9 @@ const styles = StyleSheet.create({
   badgeGroup: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "flex-end",
+    flexWrap: "wrap",
+    flexShrink: 1,
     gap: 4
   },
   metaBadge: {
@@ -299,12 +322,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "flex-end",
+    gap: Spacing.xs,
     borderTopWidth: 1,
     borderTopColor: Colors.slatewash,
     paddingTop: Spacing.sm + 2
   },
   priceColumn: {
     flex: 1,
+    minWidth: 0,
     justifyContent: "flex-end"
   },
   priceLabel: {
@@ -324,7 +349,8 @@ const styles = StyleSheet.create({
   },
   stockColumn: {
     alignItems: "flex-end",
-    marginRight: Spacing.sm
+    flexShrink: 1,
+    marginRight: Spacing.xs
   },
   stockLabel: {
     fontSize: Typography.xs,

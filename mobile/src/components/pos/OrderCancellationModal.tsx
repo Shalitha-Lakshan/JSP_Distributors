@@ -2,7 +2,10 @@ import React, { useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -119,7 +122,21 @@ export const OrderCancellationModal: React.FC<OrderCancellationModalProps> = ({
       animationType="fade"
       onRequestClose={handleClose}
     >
-      <View style={styles.backdrop}>
+      <KeyboardAvoidingView
+        style={styles.backdrop}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      >
+        <ScrollView
+          contentContainerStyle={{
+            flexGrow: 1,
+            justifyContent: "center",
+            alignItems: "center",
+            width: "100%"
+          }}
+          style={{ width: "100%" }}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
         <View style={[styles.card, { maxWidth: modalMaxWidth, backgroundColor: theme.surface }]}>
           {/* Header */}
           <View style={styles.header}>
@@ -239,7 +256,8 @@ export const OrderCancellationModal: React.FC<OrderCancellationModalProps> = ({
             />
           </View>
         </View>
-      </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };

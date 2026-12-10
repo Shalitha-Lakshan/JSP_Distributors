@@ -1,8 +1,14 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from "axios";
 import { secureStorage } from "../services/secureStore";
 
-export const API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL || "https://jsp-distributors.onrender.com";
+const normalizeApiBaseUrl = (rawUrl?: string): string => {
+  const fallback = "https://jsp-distributors.onrender.com";
+  const trimmed = (rawUrl || fallback).trim().replace(/\/+$/, "");
+  // Strip accidental trailing "/api" since all API modules prefix paths with "/api/..."
+  return trimmed.replace(/\/api$/i, "") || fallback;
+};
+
+export const API_BASE_URL = normalizeApiBaseUrl(process.env.EXPO_PUBLIC_API_URL);
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,

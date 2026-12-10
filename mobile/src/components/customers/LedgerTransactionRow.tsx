@@ -55,7 +55,9 @@ export const LedgerTransactionRow: React.FC<LedgerTransactionRowProps> = ({ entr
 
         <View style={styles.metaColumn}>
           <View style={styles.refRow}>
-            <Text style={styles.refText}>{entry.ref}</Text>
+            <Text style={styles.refText} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+              {entry.ref}
+            </Text>
             <View
               style={[
                 styles.typeBadge,
@@ -83,6 +85,8 @@ export const LedgerTransactionRow: React.FC<LedgerTransactionRowProps> = ({ entr
                     ? styles.typeBadgeTextWarning
                     : styles.typeBadgeTextCredit
                 ]}
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.15}
               >
                 {badgeLabel}
               </Text>
@@ -100,24 +104,40 @@ export const LedgerTransactionRow: React.FC<LedgerTransactionRowProps> = ({ entr
 
       <View style={styles.amountColumn}>
         {isDebit && (
-          <Text style={[styles.debitAmount, isChequeReturn && { color: Colors.danger }]}>
+          <Text
+            style={[styles.debitAmount, isChequeReturn && { color: Colors.danger }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+            maxFontSizeMultiplier={1.2}
+          >
             +{formatLKR(entry.debit)}
           </Text>
         )}
 
         {isCredit && (
-          <Text style={styles.creditAmount}>
+          <Text
+            style={styles.creditAmount}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+            maxFontSizeMultiplier={1.2}
+          >
             -{formatLKR(entry.credit)}
           </Text>
         )}
 
         <View style={styles.balanceRow}>
-          <Text style={styles.balanceLabel}>BAL: </Text>
+          <Text style={styles.balanceLabel} maxFontSizeMultiplier={1.15}>BAL: </Text>
           <Text
             style={[
               styles.balanceValue,
               entry.balance > 0 ? styles.balanceDebt : styles.balanceZero
             ]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+            maxFontSizeMultiplier={1.2}
           >
             {formatLKR(entry.balance)}
           </Text>
@@ -242,7 +262,8 @@ const styles = StyleSheet.create({
   },
   amountColumn: {
     alignItems: "flex-end",
-    minWidth: 100
+    flexShrink: 0,
+    maxWidth: "42%"
   },
   debitAmount: {
     fontSize: Typography.sm,

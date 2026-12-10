@@ -12,6 +12,7 @@ import {
   TouchableOpacity,
   View
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -153,9 +154,10 @@ export default function TripExpensesScreen() {
   const totalExpenses = expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
 
   return (
+    <SafeAreaView edges={["bottom", "left", "right"]} style={styles.container}>
     <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      style={{ flex: 1 }}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
       {/* Top Header */}
       <View style={styles.header}>
@@ -178,6 +180,7 @@ export default function TripExpensesScreen() {
           styles.scrollContent,
           isTablet && { maxWidth: contentMaxWidth ?? 960, alignSelf: "center", width: "100%" }
         ]}
+        keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
             refreshing={isLoading || isRefetching}
@@ -394,6 +397,7 @@ export default function TripExpensesScreen() {
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
@@ -407,7 +411,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: Spacing.base,
-    paddingTop: Platform.OS === "ios" ? 54 : 44,
+    paddingTop: Spacing.md,
     paddingBottom: Spacing.md,
     backgroundColor: Colors.surface,
     borderBottomWidth: 1,

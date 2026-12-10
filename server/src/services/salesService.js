@@ -200,11 +200,28 @@ const createSaleFromPayload = async ({
     );
   }
 
+  const normalizedReturns = (Array.isArray(returns) ? returns : []).map((item) => {
+    const qty = Number(item.quantity || 0);
+    const price = Number(item.returnPrice || 0);
+    const computedLineTotal =
+      item.returnTotal !== undefined && item.returnTotal !== null && Number(item.returnTotal) > 0
+        ? Math.round(Number(item.returnTotal) * 100) / 100
+        : Math.round(qty * price * 100) / 100;
+    return {
+      ...item,
+      quantity: qty,
+      returnPrice: price,
+      returnTotal: computedLineTotal,
+      condition: ["resellable", "damaged", "expired"].includes(item.condition)
+        ? item.condition
+        : "resellable"
+    };
+  });
+
   const orderTotal = normalizedItems.reduce((sum, item) => sum + (item.lineTotal || 0), 0);
-  const returnTotal = returns.reduce(
-    (sum, item) => sum + (item.returnTotal || item.quantity * item.returnPrice || 0),
-    0
-  );
+  const returnTotal =
+    Math.round(normalizedReturns.reduce((sum, item) => sum + (item.returnTotal || 0), 0) * 100) /
+    100;
 
   if (returnTotal > orderTotal) {
     throw new Error("Return total cannot exceed order total");
@@ -302,7 +319,7 @@ const createSaleFromPayload = async ({
     cashier: cashierId,
     tripId,
     items: normalizedItems,
-    returns,
+    returns: normalizedReturns,
     orderTotal,
     returnTotal,
     subtotal: orderTotal,
@@ -320,7 +337,7 @@ const createSaleFromPayload = async ({
     saleType
   });
 
-  if (returns.length > 0) {
+  if (normalizedReturns.length > 0) {
     let resolvedOrderNo = null;
     if (orderId) {
       try {
@@ -333,14 +350,19 @@ const createSaleFromPayload = async ({
     // Segregate returns that were already collected during booking vs newly collected returns
     const existingBookingReturnIds = new Set();
     const newReturnItems = [];
+    const newReturnSaleIndices = [];
     let newReturnTotal = 0;
 
-    for (const item of returns) {
+    for (let idx = 0; idx < normalizedReturns.length; idx++) {
+      const item = normalizedReturns[idx];
       if (item.returnId) {
         existingBookingReturnIds.add(item.returnId.toString());
       } else {
-        const lineTotal = item.returnTotal || (item.quantity * item.returnPrice);
-        newReturnTotal += lineTotal;
+        const lineTotal =
+          Math.round((Number(item.returnTotal) || Number(item.quantity || 0) * Number(item.returnPrice || 0)) * 100) /
+          100;
+        newReturnTotal = Math.round((newReturnTotal + lineTotal) * 100) / 100;
+        newReturnSaleIndices.push(idx);
         newReturnItems.push({
           productId: item.productId,
           itemCode: item.itemCode,
@@ -374,7 +396,7 @@ const createSaleFromPayload = async ({
 
     // Only create a new Return document if there are newly collected returns at delivery or direct POS
     if (newReturnItems.length > 0) {
-      await Return.create({
+      const createdReturnDoc = await Return.create({
         saleId: sale._id,
         orderId: orderId || undefined,
         orderNo: resolvedOrderNo || undefined,
@@ -386,13 +408,22 @@ const createSaleFromPayload = async ({
         cashier: cashierId,
         tripId: sale.tripId,
         items: newReturnItems,
-        returnTotal: newReturnTotal,
+        returnTotal: Math.round(newReturnTotal * 100) / 100,
         status: "pending",
         handoverStatus: "pending_handover",
         inspectionStatus: "pending_inspection",
         financialAdjustmentRef: sale.invoiceNo,
-        financialAdjustmentStatus: "applied"
+        financialAdjustmentStatus: "applied",
+        createdBy: cashierId
       });
+
+      // Stamp authoritative returnId back onto sale.returns[] for strict 1:1 traceability
+      newReturnSaleIndices.forEach((saleIdx) => {
+        if (sale.returns[saleIdx]) {
+          sale.returns[saleIdx].returnId = createdReturnDoc._id;
+        }
+      });
+      await sale.save();
     }
   }
 

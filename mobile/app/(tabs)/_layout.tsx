@@ -1,6 +1,6 @@
 import React from "react";
 import { Tabs } from "expo-router";
-import { Platform } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   FileText,
   LayoutDashboard,
@@ -8,10 +8,16 @@ import {
   RotateCcw,
   Users
 } from "lucide-react-native";
-import { Colors, Typography, useAppTheme } from "../../src/theme/colors";
+import { Typography, useAppTheme } from "../../src/theme/colors";
+import { useResponsive } from "../../src/hooks/useResponsive";
 
 export default function TabLayout() {
   const { theme, isDark } = useAppTheme();
+  const insets = useSafeAreaInsets();
+  const { isCompact } = useResponsive();
+
+  const bottomPadding = Math.max(insets.bottom, 8);
+  const tabBarHeight = 56 + bottomPadding;
 
   return (
     <Tabs
@@ -19,13 +25,14 @@ export default function TabLayout() {
         headerShown: false,
         tabBarActiveTintColor: theme.primary,
         tabBarInactiveTintColor: theme.textMuted,
+        tabBarAllowFontScaling: false,
         tabBarStyle: {
           backgroundColor: theme.surface,
           borderTopColor: theme.border,
           borderTopWidth: 1,
-          height: Platform.OS === "ios" ? 88 : 64,
-          paddingBottom: Platform.OS === "ios" ? 28 : 10,
-          paddingTop: 8,
+          height: tabBarHeight,
+          paddingBottom: bottomPadding,
+          paddingTop: 6,
           elevation: 8,
           shadowColor: isDark ? "#000000" : "#0f172a",
           shadowOffset: { width: 0, height: -2 },
@@ -33,7 +40,7 @@ export default function TabLayout() {
           shadowRadius: 6
         },
         tabBarLabelStyle: {
-          fontSize: Typography.xs,
+          fontSize: isCompact ? 10 : Typography.xs,
           fontWeight: "600"
         }
       }}
@@ -76,4 +83,3 @@ export default function TabLayout() {
     </Tabs>
   );
 }
-

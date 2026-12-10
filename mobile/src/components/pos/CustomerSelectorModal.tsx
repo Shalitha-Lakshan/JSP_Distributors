@@ -2,13 +2,16 @@ import React, { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
   TextInput,
   View
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";
 import { Check, Plus, Search, UserCheck, Users, X } from "lucide-react-native";
 import { useRouter } from "expo-router";
@@ -41,6 +44,7 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
 }) => {
   const router = useRouter();
   const { theme, isDark } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const { isTablet, modalMaxWidth } = useResponsive();
   const [search, setSearch] = useState("");
 
@@ -83,13 +87,19 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
       animationType={isTablet ? "fade" : "slide"}
       onRequestClose={onClose}
     >
-      <View style={[styles.backdrop, isTablet && styles.backdropTablet]}>
+      <KeyboardAvoidingView
+        style={[styles.backdrop, isTablet && styles.backdropTablet]}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      >
         <Pressable style={styles.backdropDismiss} onPress={onClose} />
 
         <View
           style={[
             styles.sheetContainer,
-            { backgroundColor: theme.surface },
+            {
+              backgroundColor: theme.surface,
+              paddingBottom: Math.max(insets.bottom, Spacing.md)
+            },
             isTablet && {
               width: modalMaxWidth,
               borderRadius: BorderRadius.xl + 4,
@@ -250,7 +260,7 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
             />
           )}
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };

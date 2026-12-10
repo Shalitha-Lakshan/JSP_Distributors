@@ -4,12 +4,12 @@ import {
   FlatList,
   Pressable,
   RefreshControl,
-  SafeAreaView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -204,19 +204,21 @@ export default function SalesScreen() {
   }, [sales]);
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={["left", "right"]} style={styles.safeArea}>
       <View style={[styles.container, isTablet && { maxWidth: contentMaxWidth ?? 1000, alignSelf: "center", width: "100%" }]}>
         {/* Header */}
         <View style={styles.header}>
-          <View>
-            <Text style={styles.title}>Field Billing & Orders</Text>
-            <Text style={styles.subtitle}>
+          <View style={{ flex: 1, minWidth: 160, marginRight: Spacing.sm }}>
+            <Text style={styles.title} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+              Field Billing & Orders
+            </Text>
+            <Text style={styles.subtitle} numberOfLines={1} maxFontSizeMultiplier={1.2}>
               Active route shift receipts and order fulfillment
             </Text>
             <LastSyncedLabel timestamp={lastSyncedAt} />
           </View>
 
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
             <TouchableOpacity
               onPress={() => {
                 if (isOfflineMode) {
@@ -230,7 +232,9 @@ export default function SalesScreen() {
               accessibilityLabel="Payment Collections"
             >
               <Banknote size={15} color={Colors.leafDark} style={{ marginRight: 3 }} />
-              <Text style={styles.paymentsHeaderBtnText}>Payments</Text>
+              <Text style={styles.paymentsHeaderBtnText} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+                Payments
+              </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -242,7 +246,7 @@ export default function SalesScreen() {
               accessibilityLabel="New Sale or Order"
             >
               <Plus size={16} color={Colors.textInverse} style={{ marginRight: 4 }} />
-              <Text style={styles.newSaleBtnText}>
+              <Text style={styles.newSaleBtnText} numberOfLines={1} maxFontSizeMultiplier={1.15}>
                 {isOfflineMode ? "New Draft" : "New POS"}
               </Text>
             </TouchableOpacity>
@@ -319,13 +323,31 @@ export default function SalesScreen() {
         {tabMode === "sales" && sales.length > 0 && (
           <View style={styles.salesSummaryStrip}>
             <View style={styles.salesSummaryItem}>
-              <Text style={styles.salesSummaryLabel}>ACTIVE NET SALES</Text>
-              <Text style={styles.salesSummaryVal}>{formatLKR(activeSalesSummary.netSales)}</Text>
+              <Text style={styles.salesSummaryLabel} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+                ACTIVE NET SALES
+              </Text>
+              <Text
+                style={styles.salesSummaryVal}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.78}
+                maxFontSizeMultiplier={1.25}
+              >
+                {formatLKR(activeSalesSummary.netSales)}
+              </Text>
             </View>
             <View style={styles.salesSummaryDivider} />
             <View style={styles.salesSummaryItem}>
-              <Text style={styles.salesSummaryLabel}>COLLECTED</Text>
-              <Text style={[styles.salesSummaryVal, { color: Colors.leafDark }]}>
+              <Text style={styles.salesSummaryLabel} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+                COLLECTED
+              </Text>
+              <Text
+                style={[styles.salesSummaryVal, { color: Colors.leafDark }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.78}
+                maxFontSizeMultiplier={1.25}
+              >
                 {formatLKR(activeSalesSummary.collectedTotal)}
               </Text>
             </View>
@@ -333,8 +355,14 @@ export default function SalesScreen() {
               <>
                 <View style={styles.salesSummaryDivider} />
                 <View style={styles.salesSummaryItem}>
-                  <Text style={styles.salesSummaryLabel}>CANCELLED</Text>
-                  <Text style={[styles.salesSummaryVal, { color: Colors.danger }]}>
+                  <Text style={styles.salesSummaryLabel} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+                    CANCELLED
+                  </Text>
+                  <Text
+                    style={[styles.salesSummaryVal, { color: Colors.danger }]}
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1.25}
+                  >
                     {activeSalesSummary.cancelledCount}
                   </Text>
                 </View>
@@ -366,6 +394,7 @@ export default function SalesScreen() {
               numColumns={isTablet ? 2 : 1}
               columnWrapperStyle={isTablet ? styles.columnWrapper : undefined}
               contentContainerStyle={styles.listContent}
+              keyboardShouldPersistTaps="handled"
               refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={onRefresh} />}
               renderItem={({ item }) => {
                 const isCancelled =
@@ -382,7 +411,7 @@ export default function SalesScreen() {
                   >
                     <Card style={[styles.card, isCancelled && styles.cancelledCard]}>
                       <View style={styles.cardHeader}>
-                        <View style={styles.invoiceRow}>
+                        <View style={[styles.invoiceRow, { flex: 1, marginRight: Spacing.sm, minWidth: 0 }]}>
                           <Receipt
                             size={16}
                             color={isCancelled ? Colors.danger : Colors.leaf}
@@ -391,8 +420,11 @@ export default function SalesScreen() {
                           <Text
                             style={[
                               styles.invoiceNo,
+                              { flexShrink: 1 },
                               isCancelled && { color: Colors.textMuted, textDecorationLine: "line-through" }
                             ]}
+                            numberOfLines={1}
+                            maxFontSizeMultiplier={1.2}
                           >
                             {item.invoiceNo}
                           </Text>
@@ -427,7 +459,7 @@ export default function SalesScreen() {
                           ) : null}
                         </View>
 
-                        <View style={{ alignItems: "flex-end" }}>
+                        <View style={{ alignItems: "flex-end", maxWidth: "46%" }}>
                           <Text
                             style={[
                               styles.netTotal,
@@ -436,11 +468,23 @@ export default function SalesScreen() {
                                 textDecorationLine: "line-through"
                               }
                             ]}
+                            numberOfLines={1}
+                            adjustsFontSizeToFit
+                            minimumFontScale={0.8}
+                            maxFontSizeMultiplier={1.25}
                           >
                             {formatLKR(item.netTotal)}
                           </Text>
                           {!isCancelled && item.dueAmount > 0 && (
-                            <Text style={styles.dueText}>Due: {formatLKR(item.dueAmount)}</Text>
+                            <Text
+                              style={styles.dueText}
+                              numberOfLines={1}
+                              adjustsFontSizeToFit
+                              minimumFontScale={0.8}
+                              maxFontSizeMultiplier={1.2}
+                            >
+                              Due: {formatLKR(item.dueAmount)}
+                            </Text>
                           )}
                         </View>
                       </View>
@@ -484,6 +528,7 @@ export default function SalesScreen() {
               numColumns={isTablet ? 2 : 1}
               columnWrapperStyle={isTablet ? styles.columnWrapper : undefined}
               contentContainerStyle={styles.listContent}
+              keyboardShouldPersistTaps="handled"
               refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={onRefresh} />}
               renderItem={({ item }) => {
                 const isPending = item.orderStatus === "pending_delivery";
@@ -651,6 +696,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
+    flexWrap: "wrap",
+    gap: Spacing.sm,
     marginBottom: Spacing.md
   },
   title: {

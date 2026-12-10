@@ -3,12 +3,12 @@ import {
   ActivityIndicator,
   FlatList,
   RefreshControl,
-  SafeAreaView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "../../../src/store/authStore";
@@ -72,7 +72,7 @@ export default function CustomerUnpaidInvoicesScreen() {
 
   if (isLoading) {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView edges={["bottom", "left", "right"]} style={styles.safeArea}>
         <View style={styles.centered}>
           <ActivityIndicator size="large" color={Colors.leaf} />
           <Text style={styles.loadingText}>Loading unpaid invoices...</Text>
@@ -83,7 +83,7 @@ export default function CustomerUnpaidInvoicesScreen() {
 
   if (isError) {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView edges={["bottom", "left", "right"]} style={styles.safeArea}>
         <View style={styles.errorBox}>
           <AlertCircle size={36} color={Colors.danger} style={{ marginBottom: 8 }} />
           <Text style={styles.errorTitle}>Failed to Load Invoices</Text>
@@ -104,7 +104,7 @@ export default function CustomerUnpaidInvoicesScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={["bottom", "left", "right"]} style={styles.safeArea}>
       {/* Top Header */}
       <View style={styles.headerBar}>
         <TouchableOpacity

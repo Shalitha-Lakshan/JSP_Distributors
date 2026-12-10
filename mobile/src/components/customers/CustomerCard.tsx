@@ -88,7 +88,7 @@ export const CustomerCard: React.FC<CustomerCardProps> = ({
           {customer.address ? (
             <View style={styles.infoRow}>
               <MapPin size={13} color={Colors.textMuted} style={styles.infoIcon} />
-              <Text style={styles.infoText} numberOfLines={1}>
+              <Text style={[styles.infoText, { flex: 1 }]} numberOfLines={1}>
                 {customer.address}
               </Text>
             </View>
@@ -98,14 +98,22 @@ export const CustomerCard: React.FC<CustomerCardProps> = ({
         {/* Financial Footer */}
         <View style={styles.footer}>
           <View style={styles.footerItem}>
-            <Text style={styles.footerLabel}>CREDIT LIMIT</Text>
-            <Text style={styles.footerLimitValue}>
+            <Text style={styles.footerLabel} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+              CREDIT LIMIT
+            </Text>
+            <Text
+              style={styles.footerLimitValue}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              maxFontSizeMultiplier={1.25}
+            >
               {customer.creditLimit > 0 ? formatLKR(customer.creditLimit) : "No Limit"}
             </Text>
           </View>
 
           <View style={[styles.footerItem, { alignItems: "flex-end" }]}>
-            <Text style={styles.footerLabel}>
+            <Text style={styles.footerLabel} numberOfLines={1} maxFontSizeMultiplier={1.15}>
               {isOffline ? "BALANCE AT LAST SYNC" : "OUTSTANDING BALANCE"}
             </Text>
             <View style={styles.balanceRow}>
@@ -117,6 +125,10 @@ export const CustomerCard: React.FC<CustomerCardProps> = ({
                   styles.balanceValue,
                   hasDebt ? styles.balanceDanger : styles.balanceClean
                 ]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                maxFontSizeMultiplier={1.25}
               >
                 {formatLKR(customer.outstandingBalance || 0)}
               </Text>

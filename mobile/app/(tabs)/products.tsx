@@ -3,12 +3,12 @@ import {
   ActivityIndicator,
   FlatList,
   RefreshControl,
-  SafeAreaView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { AlertCircle, ArrowLeft, PackageX, RotateCcw, ShoppingBag } from "lucide-react-native";
@@ -220,7 +220,7 @@ export default function ProductsScreen() {
   const isLoading = isLoadingProducts && products.length === 0;
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={["left", "right"]} style={styles.safeArea}>
       <View style={[styles.container, isTablet && { maxWidth: contentMaxWidth ?? 1100, alignSelf: "center", width: "100%" }]}>
         {/* Return to Cart Banner when navigated from Cart */}
         {isFromCart && (
@@ -232,10 +232,18 @@ export default function ProductsScreen() {
           >
             <View style={styles.cartBackBannerLeft}>
               <ArrowLeft size={18} color="#ffffff" style={{ marginRight: 8 }} />
-              <Text style={styles.cartBackBannerTitle}>Back to Cart</Text>
+              <Text style={styles.cartBackBannerTitle} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+                Back to Cart
+              </Text>
             </View>
             <View style={styles.cartBackBannerRight}>
-              <Text style={styles.cartBackBannerSub}>
+              <Text
+                style={styles.cartBackBannerSub}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                maxFontSizeMultiplier={1.2}
+              >
                 {cartItems.length} {cartItems.length === 1 ? "line" : "lines"} • {formatLKR(cartSubtotal)}
               </Text>
               <ShoppingBag size={16} color="#ffffff" style={{ marginLeft: 8 }} />
@@ -349,7 +357,7 @@ export default function ProductsScreen() {
             }}
             contentContainerStyle={[
               styles.listContent,
-              cartItems.length > 0 && { paddingBottom: 80 }
+              cartItems.length > 0 && { paddingBottom: 96 }
             ]}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"

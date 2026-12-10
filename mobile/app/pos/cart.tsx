@@ -5,7 +5,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
@@ -13,6 +12,7 @@ import {
   TouchableOpacity,
   View
 } from "react-native";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -66,6 +66,7 @@ export default function CartScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { activeTrip } = useTripStore();
+  const insets = useSafeAreaInsets();
   const { isTablet, isLargeTablet, isLandscape, contentMaxWidth } = useResponsive();
   const isSplitLayout = isTablet && (isLandscape || isLargeTablet);
   const user = useAuthStore((state) => state.user);
@@ -405,6 +406,7 @@ export default function CartScreen() {
         queryClient.invalidateQueries({ queryKey: ["customer-ledger", selectedCustomer._id] });
         queryClient.invalidateQueries({ queryKey: ["customer-unpaid-invoices", selectedCustomer._id] });
       }
+      queryClient.invalidateQueries({ queryKey: ["sales"] });
       queryClient.invalidateQueries({ queryKey: ["active-trip"] });
       queryClient.invalidateQueries({ queryKey: ["active-trip-returns"] });
       queryClient.invalidateQueries({ queryKey: ["returns"] });
@@ -515,6 +517,7 @@ export default function CartScreen() {
       resetChequeDetails();
       queryClient.invalidateQueries({ queryKey: ["orders"] });
       queryClient.invalidateQueries({ queryKey: ["products"] });
+      queryClient.invalidateQueries({ queryKey: ["sales"] });
       queryClient.invalidateQueries({ queryKey: ["active-trip"] });
       queryClient.invalidateQueries({ queryKey: ["active-trip-returns"] });
       queryClient.invalidateQueries({ queryKey: ["returns"] });
@@ -794,10 +797,10 @@ export default function CartScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={["left", "right"]} style={styles.safeArea}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
         {/* Header */}
         <View style={styles.header}>
@@ -1581,16 +1584,24 @@ export default function CartScreen() {
 
         {/* Bottom Checkout Action (Phones and Stacked Tablet Mode) */}
         {items.length > 0 && !isSplitLayout && (
-          <View style={styles.footer}>
+          <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, Spacing.md) }]}>
             <View style={styles.footerSummary}>
-              <Text style={styles.footerTotalLabel}>
+              <Text style={styles.footerTotalLabel} numberOfLines={1} maxFontSizeMultiplier={1.15}>
                 {isOfflineMode
                   ? "ESTIMATED TOTAL"
                   : isSaleMode
                   ? "NET TO PAY"
                   : "ORDER VALUE"}
               </Text>
-              <Text style={styles.footerTotalAmount}>{formatLKR(netTotal)}</Text>
+              <Text
+                style={styles.footerTotalAmount}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.78}
+                maxFontSizeMultiplier={1.25}
+              >
+                {formatLKR(netTotal)}
+              </Text>
             </View>
 
             <Button
@@ -1934,7 +1945,9 @@ const styles = StyleSheet.create({
     color: Colors.leaf
   },
   paidInput: {
-    width: 120,
+    minWidth: 96,
+    maxWidth: 130,
+    flexShrink: 1,
     height: 38,
     borderWidth: 1.5,
     borderColor: Colors.leaf,
@@ -2050,7 +2063,8 @@ const styles = StyleSheet.create({
     gap: Spacing.md
   },
   footerSummary: {
-    minWidth: 100
+    flexShrink: 1,
+    maxWidth: "42%"
   },
   footerTotalLabel: {
     fontSize: 8,
