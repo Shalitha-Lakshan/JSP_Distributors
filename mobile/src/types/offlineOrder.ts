@@ -39,6 +39,7 @@ export interface ConflictDetail {
     | "price_changed"
     | "customer_inactive"
     | "customer_not_found"
+    | "credit_limit_exceeded"
     | "trip_inactive"
     | "general";
   itemCode?: string;
@@ -48,6 +49,10 @@ export interface ConflictDetail {
   requestedQuantity?: number;
   oldPrice?: number;
   newPrice?: number;
+  creditLimit?: number;
+  outstandingBalance?: number;
+  availableCredit?: number;
+  requestedCredit?: number;
 }
 
 export interface OfflineOrderDraft {
@@ -97,6 +102,9 @@ export interface ReviewValidationResult {
     name: string;
     status: string;
     customerType: string;
+    creditLimit?: number;
+    outstandingBalance?: number;
+    availableCredit?: number;
   };
 }
 

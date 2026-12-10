@@ -10,6 +10,7 @@ import {
 } from "../types/offlineOrder";
 import { CreateOrderPayload, Order, Product, TripSession } from "../types";
 import { networkService } from "./networkService";
+import { parseCreditLimitError } from "../utils/creditLimitError";
 
 export const offlineOrderSyncService = {
   /**
@@ -137,14 +138,49 @@ export const offlineOrderSyncService = {
       Math.round(authoritativeBase * (discountPct / 100) * 100) / 100;
     const authoritativeTotal = Math.max(
       0,
-      authoritativeBase - authoritativeDiscount
+      Math.round((authoritativeBase - authoritativeDiscount) * 100) / 100
     );
+
+    // 5. Enforce customer credit limit pre-sync validation (matching backend rules)
+    let customerCreditLimit = 0;
+    let customerOutstanding = 0;
+    let customerAvailableCredit = 0;
+    if (customerDoc) {
+      customerCreditLimit = Number(customerDoc.creditLimit || 0);
+      customerOutstanding = Number(customerDoc.outstandingBalance || 0);
+      customerAvailableCredit = Math.max(
+        0,
+        Math.round((customerCreditLimit - customerOutstanding) * 100) / 100
+      );
+
+      if (
+        customerCreditLimit > 0 &&
+        authoritativeTotal > 0 &&
+        Math.round((customerOutstanding + authoritativeTotal) * 100) / 100 > customerCreditLimit
+      ) {
+        conflicts.push({
+          type: "credit_limit_exceeded",
+          creditLimit: customerCreditLimit,
+          outstandingBalance: customerOutstanding,
+          availableCredit: customerAvailableCredit,
+          requestedCredit: authoritativeTotal,
+          message: `Credit limit exceeded for "${customerDoc.name}". Available credit: Rs. ${customerAvailableCredit.toFixed(
+            2
+          )} (Limit: Rs. ${customerCreditLimit.toFixed(
+            2
+          )}, Outstanding: Rs. ${customerOutstanding.toFixed(
+            2
+          )}, Order total: Rs. ${authoritativeTotal.toFixed(2)}).`
+        });
+      }
+    }
 
     const hasBlockingConflict = conflicts.some(
       (c) =>
         c.type === "trip_inactive" ||
         c.type === "customer_inactive" ||
         c.type === "customer_not_found" ||
+        c.type === "credit_limit_exceeded" ||
         c.type === "out_of_stock" ||
         c.type === "insufficient_quantity"
     );
@@ -152,6 +188,17 @@ export const offlineOrderSyncService = {
     // If conflicts exist, update status to needs_review in SQLite
     if (conflicts.length > 0) {
       await offlineOrdersRepository.updateDraftStatus(userId, draftId, "needs_review", {
+        lastSyncError: hasBlockingConflict
+          ? conflicts.find(
+              (c) =>
+                c.type === "credit_limit_exceeded" ||
+                c.type === "insufficient_quantity" ||
+                c.type === "out_of_stock" ||
+                c.type === "trip_inactive" ||
+                c.type === "customer_inactive" ||
+                c.type === "customer_not_found"
+            )?.message || conflicts[0].message
+          : null,
         conflictDetails: conflicts
       });
     }
@@ -176,7 +223,10 @@ export const offlineOrderSyncService = {
             id: customerDoc._id,
             name: customerDoc.name,
             status: customerDoc.status,
-            customerType: customerDoc.customerType
+            customerType: customerDoc.customerType,
+            creditLimit: customerCreditLimit,
+            outstandingBalance: customerOutstanding,
+            availableCredit: customerAvailableCredit
           }
         : undefined
     };
@@ -271,8 +321,31 @@ export const offlineOrderSyncService = {
       }
 
       // Rejection or Conflict from backend (HTTP 400, 409, etc.)
+      const creditErr = parseCreditLimitError(err);
       const errorMsg =
-        err.response?.data?.message || err.message || "Failed to synchronize order.";
+        err.data?.message ||
+        err.originalError?.response?.data?.message ||
+        err.response?.data?.message ||
+        err.message ||
+        "Failed to synchronize order.";
+
+      const conflictDetails: ConflictDetail[] = creditErr.isCreditLimitError
+        ? [
+            {
+              type: "credit_limit_exceeded",
+              message: creditErr.message,
+              creditLimit: creditErr.creditLimit,
+              outstandingBalance: creditErr.outstandingBalance,
+              availableCredit: creditErr.availableCredit,
+              requestedCredit: creditErr.requestedCredit
+            }
+          ]
+        : [
+            {
+              type: "general",
+              message: errorMsg
+            }
+          ];
 
       await offlineOrdersRepository.updateDraftStatus(
         userId,
@@ -280,16 +353,11 @@ export const offlineOrderSyncService = {
         "needs_review",
         {
           lastSyncError: errorMsg,
-          conflictDetails: [
-            {
-              type: "general",
-              message: errorMsg
-            }
-          ]
+          conflictDetails
         }
       );
 
-      return { success: false, error: errorMsg };
+      return { success: false, error: creditErr.isCreditLimitError ? creditErr.alertMessage : errorMsg };
     }
   }
 };

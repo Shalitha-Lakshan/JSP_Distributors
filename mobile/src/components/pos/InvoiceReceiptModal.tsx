@@ -9,7 +9,7 @@ import {
   TouchableOpacity,
   View
 } from "react-native";
-import { CheckCircle2, Eye, FileText, Printer, Receipt, Share2 } from "lucide-react-native";
+import { AlertCircle, CheckCircle2, Eye, FileText, Printer, Receipt, Share2 } from "lucide-react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { Order, Product, Sale, StockBatch } from "../../types";
 import { Badge } from "../common/Badge";
@@ -135,7 +135,12 @@ export const InvoiceReceiptModal: React.FC<InvoiceReceiptModalProps> = ({
   const dueAmount = sale ? sale.dueAmount : order?.dueAmount || 0;
   const paymentStatus = sale ? sale.paymentStatus : order?.paymentStatus || "not_collected";
   const paymentMethod = sale ? sale.paymentMethod : order?.paymentMethod || "";
-  const orderStatus = isOrder ? order?.orderStatus : "completed";
+  const isCancelledSale =
+    !isOrder && (sale?.status === "cancelled" || sale?.paymentStatus === "cancelled");
+  const isCancelledOrder = isOrder && order?.orderStatus === "cancelled";
+  const isCancelledDoc = isCancelledSale || isCancelledOrder;
+  const cancellationReason = sale ? sale.cancellationReason : order?.cancellationReason;
+  const orderStatus = isOrder ? order?.orderStatus : isCancelledSale ? "cancelled" : "completed";
 
   const items = (sale ? sale.items : order?.items) || [];
   const totalUnits = items.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
@@ -157,13 +162,16 @@ export const InvoiceReceiptModal: React.FC<InvoiceReceiptModalProps> = ({
   // Friendly status labels
   const getOrderStatusBadge = () => {
     if (!isOrder) {
+      if (isCancelledSale) {
+        return { label: "CANCELLED", variant: "danger" as const };
+      }
       return { label: "Completed & Invoiced", variant: "success" as const };
     }
     switch (orderStatus) {
       case "delivered":
         return { label: "Delivered", variant: "success" as const };
       case "cancelled":
-        return { label: "Cancelled", variant: "danger" as const };
+        return { label: "CANCELLED", variant: "danger" as const };
       case "pending_delivery":
       default:
         return { label: "Pending Packing", variant: "warning" as const };
@@ -178,6 +186,8 @@ export const InvoiceReceiptModal: React.FC<InvoiceReceiptModalProps> = ({
         return { label: "Credit", variant: "danger" as const };
       case "partial":
         return { label: "Partial", variant: "warning" as const };
+      case "cancelled":
+        return { label: "CANCELLED", variant: "danger" as const };
       case "not_collected":
       default:
         return { label: "Not Collected", variant: "warning" as const };
@@ -246,16 +256,40 @@ export const InvoiceReceiptModal: React.FC<InvoiceReceiptModalProps> = ({
       >
         <View style={styles.backdrop}>
           <View style={[styles.card, { maxWidth: modalMaxWidth, backgroundColor: theme.surface }]}>
-            {/* Header check icon */}
-            <View style={styles.headerIconWrap}>
-              <CheckCircle2 size={36} color={theme.success} />
+            {/* Header check/cancel icon */}
+            <View
+              style={[
+                styles.headerIconWrap,
+                isCancelledDoc && { backgroundColor: Colors.dangerLight }
+              ]}
+            >
+              {isCancelledDoc ? (
+                <AlertCircle size={36} color={Colors.danger} />
+              ) : (
+                <CheckCircle2 size={36} color={theme.success} />
+              )}
             </View>
 
-            <Text style={[styles.successTitle, { color: theme.textPrimary }]}>
-              {isOrder ? "Order Booked Successfully!" : "Sale Confirmed & Invoiced!"}
+            <Text
+              style={[
+                styles.successTitle,
+                { color: isCancelledDoc ? Colors.danger : theme.textPrimary }
+              ]}
+            >
+              {isCancelledDoc
+                ? isOrder
+                  ? "Order Cancelled"
+                  : "Sale Invoice Cancelled"
+                : isOrder
+                ? "Order Booked Successfully!"
+                : "Sale Confirmed & Invoiced!"}
             </Text>
             <Text style={[styles.successSub, { color: theme.textSecondary }]}>
-              {isOrder
+              {isCancelledDoc
+                ? cancellationReason
+                  ? `Reason: ${cancellationReason}`
+                  : "This transaction was cancelled and reversed by administration."
+                : isOrder
                 ? "Your van order has been recorded and stock reserved."
                 : "Authoritative server invoice generated and recorded in shift."}
             </Text>

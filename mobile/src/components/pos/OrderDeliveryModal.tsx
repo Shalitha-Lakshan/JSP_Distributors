@@ -29,11 +29,16 @@ import { Order, PaymentMethod, ReturnItem, Sale } from "../../types";
 import { PaymentMethodPicker } from "./PaymentMethodPicker";
 import { InvoiceReceiptModal } from "./InvoiceReceiptModal";
 import { MarketReturnModal } from "./MarketReturnModal";
+import { ChequeDetailsForm } from "../payments/ChequeDetailsForm";
 import { Badge } from "../common/Badge";
 import { Button } from "../common/Button";
 import { useResponsive } from "../../hooks/useResponsive";
 import { BorderRadius, Colors, Spacing, Typography, useAppTheme } from "../../theme/colors";
 import { assertOnline } from "../../utils/networkGuard";
+import { validateChequeDetails } from "../../utils/validation";
+import { parseCreditLimitError } from "../../utils/creditLimitError";
+
+const getTodayDateString = () => new Date().toISOString().split("T")[0];
 
 interface OrderDeliveryModalProps {
   visible: boolean;
@@ -68,8 +73,19 @@ export const OrderDeliveryModal: React.FC<OrderDeliveryModalProps> = ({
   const [editingReturnIndex, setEditingReturnIndex] = useState<number | null>(null);
   const [editingReturnItem, setEditingReturnItem] = useState<ReturnItem | null>(null);
 
+  // Cheque Details State
+  const [chequeNo, setChequeNo] = useState("");
+  const [bankName, setBankName] = useState("");
+  const [chequeDate, setChequeDate] = useState(getTodayDateString());
+  const [chequeNoError, setChequeNoError] = useState<string | null>(null);
+  const [bankNameError, setBankNameError] = useState<string | null>(null);
+  const [chequeDateError, setChequeDateError] = useState<string | null>(null);
+
   // Subtotal and Calculations
   const hasCustomer = !!order?.customer;
+  const customerCreditLimit = hasCustomer ? Number(order?.customer?.creditLimit || 0) : 0;
+  const customerOutstanding = hasCustomer ? Number(order?.customer?.outstandingBalance || 0) : 0;
+  const availableCredit = hasCustomer ? Math.max(0, customerCreditLimit - customerOutstanding) : 0;
   const orderSubtotal = order
     ? order.orderTotal || (order.items || []).reduce((sum, item) => sum + (item.lineTotal || 0), 0)
     : 0;
@@ -92,11 +108,26 @@ export const OrderDeliveryModal: React.FC<OrderDeliveryModalProps> = ({
   const paidAmount = Number(paidAmountStr || 0);
   const dueAmount = Math.max(0, currentNetTotal - paidAmount);
   const balance = Math.max(0, paidAmount - currentNetTotal);
+  const isCreditOverLimit =
+    hasCustomer && customerCreditLimit > 0 && dueAmount > availableCredit;
 
   // Synchronize payment and state unconditionally whenever order changes or modal opens
   React.useEffect(() => {
     if (order) {
-      setPaymentMethod("cash");
+      const initialMethod: PaymentMethod =
+        order.paymentMethod === "cheque" || order.paymentMethod === "credit"
+          ? order.paymentMethod
+          : "cash";
+      setPaymentMethod(initialMethod);
+      setChequeNo(order.chequeNo || "");
+      setBankName(order.chequeBank || "");
+      setChequeDate(
+        order.chequeDate ? String(order.chequeDate).slice(0, 10) : getTodayDateString()
+      );
+      setChequeNoError(null);
+      setBankNameError(null);
+      setChequeDateError(null);
+
       const sub = order.orderTotal || (order.items || []).reduce((s, it) => s + (it.lineTotal || 0), 0);
       const rets = order.returns || [];
       setDeliveryReturns(rets);
@@ -117,7 +148,7 @@ export const OrderDeliveryModal: React.FC<OrderDeliveryModalProps> = ({
       setDiscountPercentStr(initDiscountPercent > 0 ? String(initDiscountPercent) : "0");
       const initDiscountAmount = Math.round((base * (initDiscountPercent / 100)) * 100) / 100;
       const initNet = Math.max(0, Math.round((base - initDiscountAmount) * 100) / 100);
-      setPaidAmountStr(String(initNet));
+      setPaidAmountStr(initialMethod === "credit" ? "0" : String(initNet));
       setConfirmedSale(null);
       setIsSubmitting(false);
     }
@@ -199,12 +230,21 @@ export const OrderDeliveryModal: React.FC<OrderDeliveryModalProps> = ({
       if (!order) {
         throw new Error("No order selected for delivery.");
       }
+      const isCheque = paymentMethod === "cheque";
       return await deliverOrder(order._id, {
         paymentMethod,
         paidAmount: Number(paidAmountStr || 0),
         discount: calculatedDiscountAmount,
         discountPercent: discountPercentNum,
-        returns: deliveryReturns
+        returns: deliveryReturns,
+        ...(isCheque
+          ? {
+              chequeNo: chequeNo.trim(),
+              chequeBank: bankName.trim(),
+              bankName: bankName.trim(),
+              chequeDate: chequeDate.trim()
+            }
+          : {})
       });
     },
     onSuccess: (data) => {
@@ -213,12 +253,27 @@ export const OrderDeliveryModal: React.FC<OrderDeliveryModalProps> = ({
       queryClient.invalidateQueries({ queryKey: ["orders"] });
       queryClient.invalidateQueries({ queryKey: ["sales-history"] });
       queryClient.invalidateQueries({ queryKey: ["daily-closing"] });
+      queryClient.invalidateQueries({ queryKey: ["customers"] });
+      if (order?.customer?._id) {
+        queryClient.invalidateQueries({ queryKey: ["customer", order.customer._id] });
+        queryClient.invalidateQueries({ queryKey: ["customer-ledger", order.customer._id] });
+        queryClient.invalidateQueries({ queryKey: ["customer-unpaid-invoices", order.customer._id] });
+      }
       queryClient.invalidateQueries({ queryKey: ["active-trip"] });
       queryClient.invalidateQueries({ queryKey: ["active-trip-returns"] });
     },
     onError: (err: any) => {
       setIsSubmitting(false);
-      Alert.alert("Delivery Error", err?.message || "Failed to confirm order delivery.");
+      const creditErr = parseCreditLimitError(err);
+      if (creditErr.isCreditLimitError) {
+        queryClient.invalidateQueries({ queryKey: ["customers"] });
+        if (order?.customer?._id) {
+          queryClient.invalidateQueries({ queryKey: ["customer", order.customer._id] });
+        }
+        Alert.alert("Credit Limit Exceeded", creditErr.alertMessage, [{ text: "OK" }]);
+      } else {
+        Alert.alert("Delivery Error", err?.message || "Failed to confirm order delivery.");
+      }
     }
   });
 
@@ -239,10 +294,50 @@ export const OrderDeliveryModal: React.FC<OrderDeliveryModalProps> = ({
       return;
     }
 
+    if (paymentMethod === "cheque") {
+      const chequeValidation = validateChequeDetails(chequeNo, bankName, chequeDate);
+      setChequeNoError(chequeValidation.chequeNoError);
+      setBankNameError(chequeValidation.bankNameError);
+      setChequeDateError(chequeValidation.chequeDateError);
+      if (!chequeValidation.isValid) {
+        Alert.alert(
+          "Cheque Details Required",
+          chequeValidation.chequeNoError ||
+            chequeValidation.bankNameError ||
+            chequeValidation.chequeDateError ||
+            "Please complete all required cheque fields."
+        );
+        return;
+      }
+    }
+
     if (deliveryReturns.length > 0 && !returnsConfirmedOnVan) {
       Alert.alert(
         "Physical Return Confirmation Required",
         "Please confirm that you have physically received and inspected the returned items on the van before completing delivery."
+      );
+      return;
+    }
+
+    if (isCreditOverLimit) {
+      Alert.alert(
+        "Credit Limit Exceeded",
+        `Customer credit limit is ${formatLKR(customerCreditLimit)} with available credit of ${formatLKR(
+          availableCredit
+        )}, but this delivery leaves a due balance of ${formatLKR(
+          dueAmount
+        )}.\n\nPlease collect more payment upfront or confirm to let the server validate.`,
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Try Anyway",
+            style: "destructive",
+            onPress: () => {
+              setIsSubmitting(true);
+              deliveryMutation.mutate();
+            }
+          }
+        ]
       );
       return;
     }
@@ -529,6 +624,31 @@ export const OrderDeliveryModal: React.FC<OrderDeliveryModalProps> = ({
                 style={{ marginBottom: Spacing.md }}
               />
 
+              {/* Cheque Details Form */}
+              {paymentMethod === "cheque" && (
+                <ChequeDetailsForm
+                  chequeNo={chequeNo}
+                  onChangeChequeNo={(val) => {
+                    setChequeNo(val);
+                    if (chequeNoError) setChequeNoError(null);
+                  }}
+                  bankName={bankName}
+                  onChangeBankName={(val) => {
+                    setBankName(val);
+                    if (bankNameError) setBankNameError(null);
+                  }}
+                  chequeDate={chequeDate}
+                  onChangeChequeDate={(val) => {
+                    setChequeDate(val);
+                    if (chequeDateError) setChequeDateError(null);
+                  }}
+                  chequeNoError={chequeNoError}
+                  bankNameError={bankNameError}
+                  chequeDateError={chequeDateError}
+                  disabled={isSubmitting}
+                />
+              )}
+
               {/* Paid Amount Input */}
               <View style={styles.paidInputCard}>
                 <View style={styles.paidInputRow}>
@@ -547,6 +667,24 @@ export const OrderDeliveryModal: React.FC<OrderDeliveryModalProps> = ({
                     <AlertTriangle size={14} color="#b45309" style={{ marginRight: 6 }} />
                     <Text style={styles.dueText}>
                       Due Balance: {formatLKR(dueAmount)} will be billed to customer's account.
+                    </Text>
+                  </View>
+                )}
+
+                {isCreditOverLimit && (
+                  <View
+                    style={[
+                      styles.dueAlert,
+                      {
+                        backgroundColor: Colors.dangerLight,
+                        borderColor: "#fca5a5"
+                      }
+                    ]}
+                  >
+                    <AlertTriangle size={14} color={Colors.danger} style={{ marginRight: 6 }} />
+                    <Text style={[styles.dueText, { color: Colors.danger }]}>
+                      Exceeds Credit Limit: Available credit is {formatLKR(availableCredit)} (Limit:{" "}
+                      {formatLKR(customerCreditLimit)}).
                     </Text>
                   </View>
                 )}

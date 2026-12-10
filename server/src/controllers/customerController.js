@@ -125,9 +125,11 @@ const getLedger = async (req, res) => {
       .select("invoiceNo netTotal paidAmount dueAmount createdAt paymentStatus")
       .sort({ createdAt: 1 }),
     Payment.find({ customer: customer._id })
-      .select("paymentNo amount paymentMethod createdAt note")
+      .select(
+        "paymentNo amount paymentMethod createdAt updatedAt note chequeNo chequeStatus chequeBounceReason chequeStatusUpdatedAt"
+      )
       .sort({ createdAt: 1 }),
-    Return.find({ customer: customer._id })
+    Return.find({ customer: customer._id, collectionStatus: { $ne: "voided" } })
       .select("invoiceNo returnTotal createdAt status")
       .sort({ createdAt: 1 })
   ]);
@@ -155,8 +157,24 @@ const getLedger = async (req, res) => {
       credit: payment.amount || 0,
       type: "payment",
       paymentMethod: payment.paymentMethod,
+      chequeStatus: payment.chequeStatus,
       note: payment.note
     });
+
+    if (payment.paymentMethod === "cheque" && payment.chequeStatus === "returned") {
+      entries.push({
+        date: payment.chequeStatusUpdatedAt || payment.updatedAt || payment.createdAt,
+        ref: payment.paymentNo,
+        description: `Cheque Returned (${payment.chequeNo || payment.paymentNo})${
+          payment.chequeBounceReason ? ` - ${payment.chequeBounceReason}` : ""
+        }`,
+        debit: payment.amount || 0,
+        credit: 0,
+        type: "cheque_return",
+        paymentMethod: payment.paymentMethod,
+        chequeStatus: payment.chequeStatus
+      });
+    }
   });
 
   returns.forEach((ret) => {

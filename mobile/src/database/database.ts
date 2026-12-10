@@ -54,6 +54,18 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase | null> {
         // Column already exists
       }
 
+      // Safe migrations for cached_sales_summaries status & cancellationReason (v7)
+      try {
+        await db.execAsync("ALTER TABLE cached_sales_summaries ADD COLUMN status TEXT DEFAULT 'active';");
+      } catch {
+        // Column already exists
+      }
+      try {
+        await db.execAsync("ALTER TABLE cached_sales_summaries ADD COLUMN cancellationReason TEXT;");
+      } catch {
+        // Column already exists
+      }
+
       // Safe cache cleanup: purge stale cached product rows that had 0 or null billing price
       // This forces a clean refresh from the server while preserving all offline orders and drafts.
       try {

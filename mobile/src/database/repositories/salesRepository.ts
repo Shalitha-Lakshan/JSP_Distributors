@@ -15,6 +15,8 @@ export interface CachedSaleRow {
   paymentStatus: string;
   paymentMethod: string | null;
   saleType: string | null;
+  status?: string | null;
+  cancellationReason?: string | null;
   itemsCount: number;
   lastSyncedAt: string;
 }
@@ -43,13 +45,15 @@ export const salesRepository = {
         }
 
         const itemsCount = Array.isArray(s.items) ? s.items.length : 0;
+        const normalizedStatus =
+          s.status === "cancelled" || s.paymentStatus === "cancelled" ? "cancelled" : "active";
 
         await db.runAsync(
           `INSERT OR REPLACE INTO cached_sales_summaries (
             id, userId, invoiceNo, customerName, customerId, date,
             totalAmount, netTotal, paidAmount, dueAmount, paymentStatus,
-            paymentMethod, saleType, itemsCount, lastSyncedAt
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            paymentMethod, saleType, status, cancellationReason, itemsCount, lastSyncedAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             s._id,
             userId,
@@ -60,10 +64,12 @@ export const salesRepository = {
             s.orderTotal || s.subtotal || 0,
             s.netTotal || 0,
             s.paidAmount || 0,
-            s.dueAmount || 0,
-            s.paymentStatus || "paid",
+            normalizedStatus === "cancelled" ? 0 : s.dueAmount || 0,
+            normalizedStatus === "cancelled" ? "cancelled" : s.paymentStatus || "paid",
             s.paymentMethod || "cash",
             s.saleType || "walk-in",
+            normalizedStatus,
+            s.cancellationReason || null,
             itemsCount,
             now
           ]
@@ -92,37 +98,81 @@ export const salesRepository = {
 
     const rows = await db.getAllAsync<CachedSaleRow>(sql, params);
 
-    return rows.map((r) => ({
-      _id: r.id,
-      invoiceNo: r.invoiceNo,
-      customer: r.customerId
-        ? {
-            _id: r.customerId,
-            name: r.customerName || "Customer",
-            customerType: "retail" as const,
-            creditLimit: 0,
-            outstandingBalance: 0,
-            status: "active" as const
-          }
-        : null,
-      cashier: userId,
-      items: [],
-      returns: [],
-      orderTotal: r.totalAmount,
-      returnTotal: 0,
-      subtotal: r.totalAmount,
-      discount: 0,
-      netTotal: r.netTotal,
-      paidAmount: r.paidAmount,
-      dueAmount: r.dueAmount,
-      balance: 0,
-      paymentMethod: (r.paymentMethod as PaymentMethod) || "cash",
-      paymentStatus: (r.paymentStatus as PaymentStatus) || "paid",
-      saleType: (r.saleType as SaleType) || "walk-in",
-      status: "active",
-      createdAt: r.date,
-      updatedAt: r.date
-    }));
+    return rows.map((r) => {
+      const isCancelled = r.status === "cancelled" || r.paymentStatus === "cancelled";
+      return {
+        _id: r.id,
+        invoiceNo: r.invoiceNo,
+        customer: r.customerId
+          ? {
+              _id: r.customerId,
+              name: r.customerName || "Customer",
+              customerType: "retail" as const,
+              creditLimit: 0,
+              outstandingBalance: 0,
+              status: "active" as const
+            }
+          : null,
+        cashier: userId,
+        items: [],
+        returns: [],
+        orderTotal: r.totalAmount,
+        returnTotal: 0,
+        subtotal: r.totalAmount,
+        discount: 0,
+        netTotal: r.netTotal,
+        paidAmount: r.paidAmount,
+        dueAmount: isCancelled ? 0 : r.dueAmount,
+        balance: 0,
+        paymentMethod: (r.paymentMethod as PaymentMethod) || "cash",
+        paymentStatus: isCancelled
+          ? "cancelled"
+          : ((r.paymentStatus as PaymentStatus) || "paid"),
+        saleType: (r.saleType as SaleType) || "walk-in",
+        status: isCancelled ? "cancelled" : "active",
+        cancellationReason: r.cancellationReason || undefined,
+        createdAt: r.date,
+        updatedAt: r.date
+      };
+    });
+  },
+
+  /**
+   * Aggregate active (non-cancelled) cached sales totals for a user.
+   * Explicitly excludes cancelled sales from shift collection totals.
+   */
+  async getActiveSalesTotals(
+    userId: string
+  ): Promise<{ activeCount: number; netTotal: number; paidAmount: number; dueAmount: number }> {
+    const db = await getDatabase();
+    if (!db || !userId) {
+      return { activeCount: 0, netTotal: 0, paidAmount: 0, dueAmount: 0 };
+    }
+
+    const row = await db.getFirstAsync<{
+      activeCount: number;
+      netTotal: number;
+      paidAmount: number;
+      dueAmount: number;
+    }>(
+      `SELECT
+        COUNT(*) AS activeCount,
+        COALESCE(SUM(netTotal), 0) AS netTotal,
+        COALESCE(SUM(paidAmount), 0) AS paidAmount,
+        COALESCE(SUM(dueAmount), 0) AS dueAmount
+       FROM cached_sales_summaries
+       WHERE userId = ?
+         AND COALESCE(status, 'active') != 'cancelled'
+         AND COALESCE(paymentStatus, '') != 'cancelled'`,
+      [userId]
+    );
+
+    return {
+      activeCount: row?.activeCount || 0,
+      netTotal: row?.netTotal || 0,
+      paidAmount: row?.paidAmount || 0,
+      dueAmount: row?.dueAmount || 0
+    };
   },
 
   /**

@@ -1,6 +1,6 @@
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { ArrowDownLeft, ArrowUpRight, FileText, Receipt } from "lucide-react-native";
+import { AlertTriangle, ArrowDownLeft, ArrowUpRight, RotateCcw } from "lucide-react-native";
 import { LedgerEntry } from "../../types";
 import { formatDateTimeLK, formatLKR } from "../../utils/formatters";
 import { BorderRadius, Colors, Spacing, Typography } from "../../theme/colors";
@@ -10,21 +10,44 @@ interface LedgerTransactionRowProps {
 }
 
 export const LedgerTransactionRow: React.FC<LedgerTransactionRowProps> = ({ entry }) => {
+  const isChequeReturn = entry.type === "cheque_return";
+  const isReturn = entry.type === "return";
   const isSale = entry.type === "sale";
+  const isBouncedPayment = entry.type === "payment" && entry.chequeStatus === "returned";
   const isDebit = (entry.debit || 0) > 0;
   const isCredit = (entry.credit || 0) > 0;
 
+  const badgeLabel = isChequeReturn
+    ? "CHEQUE RETURNED"
+    : isSale
+    ? "INVOICE / DEBIT"
+    : isReturn
+    ? "MARKET RETURN"
+    : isBouncedPayment
+    ? "PAYMENT (BOUNCED)"
+    : "PAYMENT / CREDIT";
+
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, isChequeReturn && styles.chequeReturnContainer]}>
       <View style={styles.leftColumn}>
         <View
           style={[
             styles.iconWrapper,
-            isSale ? styles.iconWrapperDebit : styles.iconWrapperCredit
+            isChequeReturn
+              ? styles.iconWrapperDanger
+              : isSale
+              ? styles.iconWrapperDebit
+              : isReturn
+              ? styles.iconWrapperReturn
+              : styles.iconWrapperCredit
           ]}
         >
-          {isSale ? (
+          {isChequeReturn ? (
+            <AlertTriangle size={16} color={Colors.danger} />
+          ) : isSale ? (
             <ArrowUpRight size={16} color={Colors.clay} />
+          ) : isReturn ? (
+            <RotateCcw size={16} color={Colors.leafDark} />
           ) : (
             <ArrowDownLeft size={16} color={Colors.success} />
           )}
@@ -36,21 +59,37 @@ export const LedgerTransactionRow: React.FC<LedgerTransactionRowProps> = ({ entr
             <View
               style={[
                 styles.typeBadge,
-                isSale ? styles.typeBadgeDebit : styles.typeBadgeCredit
+                isChequeReturn
+                  ? styles.typeBadgeDanger
+                  : isSale
+                  ? styles.typeBadgeDebit
+                  : isReturn
+                  ? styles.typeBadgeReturn
+                  : isBouncedPayment
+                  ? styles.typeBadgeWarning
+                  : styles.typeBadgeCredit
               ]}
             >
               <Text
                 style={[
                   styles.typeBadgeText,
-                  isSale ? styles.typeBadgeTextDebit : styles.typeBadgeTextCredit
+                  isChequeReturn
+                    ? styles.typeBadgeTextDanger
+                    : isSale
+                    ? styles.typeBadgeTextDebit
+                    : isReturn
+                    ? styles.typeBadgeTextReturn
+                    : isBouncedPayment
+                    ? styles.typeBadgeTextWarning
+                    : styles.typeBadgeTextCredit
                 ]}
               >
-                {isSale ? "INVOICE / DEBIT" : "PAYMENT / CREDIT"}
+                {badgeLabel}
               </Text>
             </View>
           </View>
 
-          <Text style={styles.descText} numberOfLines={1}>
+          <Text style={styles.descText} numberOfLines={2}>
             {entry.description}
             {entry.paymentMethod ? ` • ${entry.paymentMethod.toUpperCase()}` : ""}
           </Text>
@@ -61,7 +100,7 @@ export const LedgerTransactionRow: React.FC<LedgerTransactionRowProps> = ({ entr
 
       <View style={styles.amountColumn}>
         {isDebit && (
-          <Text style={styles.debitAmount}>
+          <Text style={[styles.debitAmount, isChequeReturn && { color: Colors.danger }]}>
             +{formatLKR(entry.debit)}
           </Text>
         )}
@@ -116,8 +155,17 @@ const styles = StyleSheet.create({
   iconWrapperDebit: {
     backgroundColor: Colors.clayLight
   },
+  iconWrapperDanger: {
+    backgroundColor: Colors.dangerLight
+  },
+  iconWrapperReturn: {
+    backgroundColor: Colors.leafLight
+  },
   iconWrapperCredit: {
     backgroundColor: Colors.successLight
+  },
+  chequeReturnContainer: {
+    backgroundColor: "#fef2f2"
   },
   metaColumn: {
     flex: 1
@@ -149,6 +197,30 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: "800",
     color: Colors.clay
+  },
+  typeBadgeDanger: {
+    backgroundColor: Colors.dangerLight
+  },
+  typeBadgeTextDanger: {
+    fontSize: 9,
+    fontWeight: "800",
+    color: Colors.danger
+  },
+  typeBadgeReturn: {
+    backgroundColor: Colors.leafLight
+  },
+  typeBadgeTextReturn: {
+    fontSize: 9,
+    fontWeight: "800",
+    color: Colors.leafDark
+  },
+  typeBadgeWarning: {
+    backgroundColor: Colors.warningLight
+  },
+  typeBadgeTextWarning: {
+    fontSize: 9,
+    fontWeight: "800",
+    color: "#92400e"
   },
   typeBadgeCredit: {
     backgroundColor: Colors.successLight

@@ -632,8 +632,18 @@ export default function OfflineOrdersScreen() {
                 <View style={styles.reviewSection}>
                   <Text style={styles.reviewSectionTitle}>2. CUSTOMER VERIFICATION</Text>
                   {reviewResult.currentCustomer ? (
-                    <View style={styles.verificationRow}>
-                      <CheckCircle size={16} color={Colors.success} style={{ marginRight: 8 }} />
+                    <View
+                      style={[
+                        styles.verificationRow,
+                        reviewResult.conflicts.some((c) => c.type === "credit_limit_exceeded") &&
+                          styles.verificationRowDanger
+                      ]}
+                    >
+                      {reviewResult.conflicts.some((c) => c.type === "credit_limit_exceeded") ? (
+                        <AlertTriangle size={16} color={Colors.danger} style={{ marginRight: 8 }} />
+                      ) : (
+                        <CheckCircle size={16} color={Colors.success} style={{ marginRight: 8 }} />
+                      )}
                       <View style={{ flex: 1 }}>
                         <Text style={styles.verificationText}>
                           Customer: {reviewResult.currentCustomer.name}
@@ -642,6 +652,21 @@ export default function OfflineOrdersScreen() {
                           Status: {reviewResult.currentCustomer.status.toUpperCase()} • Type:{" "}
                           {reviewResult.currentCustomer.customerType}
                         </Text>
+                        {(reviewResult.currentCustomer.creditLimit || 0) > 0 && (
+                          <Text
+                            style={[
+                              styles.verificationSub,
+                              reviewResult.conflicts.some((c) => c.type === "credit_limit_exceeded") && {
+                                color: Colors.danger,
+                                fontWeight: "700"
+                              }
+                            ]}
+                          >
+                            Available Credit: {formatLKR(reviewResult.currentCustomer.availableCredit)} / Limit:{" "}
+                            {formatLKR(reviewResult.currentCustomer.creditLimit)} (Outstanding:{" "}
+                            {formatLKR(reviewResult.currentCustomer.outstandingBalance)})
+                          </Text>
+                        )}
                       </View>
                     </View>
                   ) : (
@@ -732,9 +757,21 @@ export default function OfflineOrdersScreen() {
                     <AlertTriangle size={20} color={Colors.danger} style={{ marginRight: 8 }} />
                     <View style={{ flex: 1 }}>
                       <Text style={styles.blockingTitle}>Sync Blocked</Text>
-                      <Text style={styles.blockingText}>
-                        This draft cannot be synchronized because live stock is insufficient or the trip/customer is inactive. Please edit the draft to adjust quantities.
-                      </Text>
+                      {reviewResult.conflicts
+                        .filter(
+                          (c) =>
+                            c.type === "credit_limit_exceeded" ||
+                            c.type === "trip_inactive" ||
+                            c.type === "customer_inactive" ||
+                            c.type === "customer_not_found" ||
+                            c.type === "out_of_stock" ||
+                            c.type === "insufficient_quantity"
+                        )
+                        .map((c, idx) => (
+                          <Text key={`block-${idx}`} style={[styles.blockingText, idx > 0 && { marginTop: 4 }]}>
+                            • {c.message}
+                          </Text>
+                        ))}
                     </View>
                   </View>
                 )}

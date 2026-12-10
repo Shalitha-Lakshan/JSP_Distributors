@@ -45,7 +45,10 @@ const tripSessionSchema = new mongoose.Schema(
     },
     auditedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     auditedAt: { type: Date },
-    auditNotes: { type: String, trim: true }
+    auditNotes: { type: String, trim: true },
+    forceEndedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    forceEndedAt: { type: Date },
+    forceEndReason: { type: String, trim: true }
   },
   { timestamps: true }
 );

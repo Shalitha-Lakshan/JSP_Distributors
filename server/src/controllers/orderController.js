@@ -8,6 +8,7 @@ const TripSession = require("../models/TripSession");
 const { createSaleFromPayload } = require("../services/salesService");
 const Counter = require("../models/Counter");
 const Return = require("../models/Return");
+const { assertCustomerCreditLimit } = require("../utils/creditLimit");
 
 const reserveStockForItems = async (items, preservedPricesMap = null) => {
   const orderItems = [];
@@ -274,8 +275,9 @@ const createOrder = async (req, res) => {
       return res.status(400).json({ message: "You must have an active trip session to book orders." });
     }
 
+    let existingCustomer = null;
     if (customer) {
-      const existingCustomer = await Customer.findById(customer);
+      existingCustomer = await Customer.findById(customer);
       if (!existingCustomer) {
         return res.status(400).json({ message: "Customer not found" });
       }
@@ -283,6 +285,78 @@ const createOrder = async (req, res) => {
 
     const { orderItems, batchUpdates, stockUpdates } = await reserveStockForItems(items);
     const orderTotal = orderItems.reduce((sum, item) => sum + item.lineTotal, 0);
+
+    // Normalize and strictly validate proposed or collected market returns BEFORE stock mutation
+    const formattedReturns = [];
+    const collectedReturnLines = [];
+
+    for (const r of (returns || [])) {
+      const qty = Number(r.quantity || 0);
+      const price = Number(r.returnPrice || 0);
+
+      if (qty <= 0 || isNaN(qty)) {
+        return res.status(400).json({ message: `Invalid quantity for return item ${r.itemName || r.itemCode}.` });
+      }
+
+      if (price <= 0 || isNaN(price)) {
+        return res.status(400).json({ message: `Return unit price for ${r.itemName || r.itemCode} must be greater than zero.` });
+      }
+
+      // Valuation Policy: return price must not exceed catalogue selling price
+      if (r.productId || r.itemCode) {
+        const prod = r.productId 
+          ? await Product.findById(r.productId) 
+          : await Product.findOne({ itemCode: r.itemCode });
+        if (prod && typeof prod.currentSellingPrice === "number" && price > prod.currentSellingPrice) {
+          return res.status(400).json({
+            message: `Return unit price (Rs. ${price.toFixed(2)}) for "${prod.displayName || prod.productName}" cannot exceed catalogue selling price (Rs. ${prod.currentSellingPrice.toFixed(2)}).`
+          });
+        }
+      }
+
+      const itemReturnTotal = Math.round(qty * price * 100) / 100;
+      const isCollected = r.collectionStatus === "collected" || Boolean(r.collectionConfirmed);
+
+      const returnLine = {
+        productId: r.productId,
+        itemCode: r.itemCode,
+        itemName: r.itemName,
+        quantity: qty,
+        returnPrice: price,
+        returnTotal: itemReturnTotal,
+        condition: r.condition || "resellable",
+        reason: r.reason || (isCollected ? "Collected at booking" : "Proposed market return"),
+        originalInvoiceNo: r.originalInvoiceNo || "",
+        collectionStatus: isCollected ? "collected" : "proposed",
+        collectionConfirmed: isCollected,
+        collectedAt: isCollected ? (r.collectedAt || new Date()) : undefined
+      };
+
+      formattedReturns.push(returnLine);
+      if (isCollected) {
+        collectedReturnLines.push(returnLine);
+      }
+    }
+
+    const returnTotal = formattedReturns.reduce((sum, r) => sum + r.returnTotal, 0);
+    const baseTotal = Math.max(0, orderTotal - returnTotal);
+
+    let finalDiscount = 0;
+    let finalDiscountPercent = 0;
+    if (discountPercent !== undefined && discountPercent !== null && discountPercent !== "") {
+      finalDiscountPercent = Math.min(100, Math.max(0, Number(discountPercent || 0)));
+      finalDiscount = Math.round((baseTotal * (finalDiscountPercent / 100)) * 100) / 100;
+    } else if (discount !== undefined && discount !== null) {
+      finalDiscount = Math.min(baseTotal, Math.max(0, Number(discount || 0)));
+      finalDiscountPercent = baseTotal > 0 ? Math.round((finalDiscount / baseTotal) * 10000) / 100 : 0;
+    }
+
+    const netTotal = Math.max(0, baseTotal - finalDiscount);
+
+    // Enforce server-side customer credit limit BEFORE mutating stock or creating records
+    if (existingCustomer && netTotal > 0) {
+      await assertCustomerCreditLimit(existingCustomer, netTotal);
+    }
 
     const appliedBatchDeductions = [];
     const appliedProductDeductions = [];
@@ -347,58 +421,6 @@ const createOrder = async (req, res) => {
     const orderSeq = String(counter.seq).padStart(8, "0");
     const orderNo = `ORD-${orderSeq}`;
 
-    // Normalize and strictly validate proposed or collected market returns
-    const formattedReturns = [];
-    const collectedReturnLines = [];
-
-    for (const r of (returns || [])) {
-      const qty = Number(r.quantity || 0);
-      const price = Number(r.returnPrice || 0);
-
-      if (qty <= 0 || isNaN(qty)) {
-        return res.status(400).json({ message: `Invalid quantity for return item ${r.itemName || r.itemCode}.` });
-      }
-
-      if (price <= 0 || isNaN(price)) {
-        return res.status(400).json({ message: `Return unit price for ${r.itemName || r.itemCode} must be greater than zero.` });
-      }
-
-      // Valuation Policy: return price must not exceed catalogue selling price
-      if (r.productId || r.itemCode) {
-        const prod = r.productId 
-          ? await Product.findById(r.productId) 
-          : await Product.findOne({ itemCode: r.itemCode });
-        if (prod && typeof prod.currentSellingPrice === "number" && price > prod.currentSellingPrice) {
-          return res.status(400).json({
-            message: `Return unit price (Rs. ${price.toFixed(2)}) for "${prod.displayName || prod.productName}" cannot exceed catalogue selling price (Rs. ${prod.currentSellingPrice.toFixed(2)}).`
-          });
-        }
-      }
-
-      const itemReturnTotal = Math.round(qty * price * 100) / 100;
-      const isCollected = r.collectionStatus === "collected" || Boolean(r.collectionConfirmed);
-
-      const returnLine = {
-        productId: r.productId,
-        itemCode: r.itemCode,
-        itemName: r.itemName,
-        quantity: qty,
-        returnPrice: price,
-        returnTotal: itemReturnTotal,
-        condition: r.condition || "resellable",
-        reason: r.reason || (isCollected ? "Collected at booking" : "Proposed market return"),
-        originalInvoiceNo: r.originalInvoiceNo || "",
-        collectionStatus: isCollected ? "collected" : "proposed",
-        collectionConfirmed: isCollected,
-        collectedAt: isCollected ? (r.collectedAt || new Date()) : undefined
-      };
-
-      formattedReturns.push(returnLine);
-      if (isCollected) {
-        collectedReturnLines.push(returnLine);
-      }
-    }
-
     // Persist canonical Return document if items were physically collected at booking
     if (collectedReturnLines.length > 0) {
       const collectedTotal = collectedReturnLines.reduce((sum, cl) => sum + cl.returnTotal, 0);
@@ -441,21 +463,6 @@ const createOrder = async (req, res) => {
         }
       });
     }
-
-    const returnTotal = formattedReturns.reduce((sum, r) => sum + r.returnTotal, 0);
-    const baseTotal = Math.max(0, orderTotal - returnTotal);
-
-    let finalDiscount = 0;
-    let finalDiscountPercent = 0;
-    if (discountPercent !== undefined && discountPercent !== null && discountPercent !== "") {
-      finalDiscountPercent = Math.min(100, Math.max(0, Number(discountPercent || 0)));
-      finalDiscount = Math.round((baseTotal * (finalDiscountPercent / 100)) * 100) / 100;
-    } else if (discount !== undefined && discount !== null) {
-      finalDiscount = Math.min(baseTotal, Math.max(0, Number(discount || 0)));
-      finalDiscountPercent = baseTotal > 0 ? Math.round((finalDiscount / baseTotal) * 10000) / 100 : 0;
-    }
-
-    const netTotal = Math.max(0, baseTotal - finalDiscount);
 
     const order = await Order.create({
       orderNo,
@@ -516,7 +523,11 @@ const createOrder = async (req, res) => {
       message: err.message || "Failed to create order",
       itemCode: err.itemCode,
       availableQuantity: err.availableQuantity,
-      requestedQuantity: err.requestedQuantity
+      requestedQuantity: err.requestedQuantity,
+      creditLimit: err.creditLimit,
+      outstandingBalance: err.outstandingBalance,
+      availableCredit: err.availableCredit,
+      requestedCredit: err.requestedCredit
     });
   }
 };
@@ -544,7 +555,7 @@ const listOrders = async (req, res) => {
     .populate("tripId", "route")
     .populate({ path: "items.productId", select: "supplier currentSellingPrice currentBillingPrice displayName itemCode" })
     .populate({ path: "items.usedBatches.batchId", select: "sellingPrice billingPrice batchNo" })
-    .populate("saleId", "paymentMethod")
+    .populate("saleId", "paymentMethod status invoiceNo")
     .sort({ createdAt: -1 });
   return res.json(orders);
 };
@@ -556,7 +567,7 @@ const getOrder = async (req, res) => {
     .populate("tripId", "route")
     .populate({ path: "items.productId", select: "supplier currentSellingPrice currentBillingPrice displayName itemCode" })
     .populate({ path: "items.usedBatches.batchId", select: "sellingPrice billingPrice batchNo" })
-    .populate("saleId", "paymentMethod");
+    .populate("saleId", "paymentMethod status invoiceNo");
 
   if (!order) {
     return res.status(404).json({ message: "Order not found" });
@@ -702,6 +713,12 @@ const updateOrder = async (req, res) => {
         preservedPricesMap
       );
 
+      const projectedOrderTotal = orderItems.reduce((sum, item) => sum + item.lineTotal, 0);
+      const projectedNetTotal = Math.max(projectedOrderTotal - returnTotalVal - discountVal, 0);
+      if (order.customer && projectedNetTotal > 0) {
+        await assertCustomerCreditLimit(order.customer, projectedNetTotal);
+      }
+
       if (batchUpdates.length > 0) {
         for (const update of batchUpdates) {
           await StockBatch.findByIdAndUpdate(update.batchId, {
@@ -734,8 +751,27 @@ const updateOrder = async (req, res) => {
         } catch {}
       }
       return res.status(err.status || err.statusCode || 400).json({
-        message: err.message || "Failed to update order"
+        message: err.message || "Failed to update order",
+        creditLimit: err.creditLimit,
+        outstandingBalance: err.outstandingBalance,
+        availableCredit: err.availableCredit,
+        requestedCredit: err.requestedCredit
       });
+    }
+  } else {
+    const projectedNetTotal = Math.max((order.orderTotal || 0) - returnTotalVal - discountVal, 0);
+    if (order.customer && projectedNetTotal > 0) {
+      try {
+        await assertCustomerCreditLimit(order.customer, projectedNetTotal);
+      } catch (err) {
+        return res.status(err.status || err.statusCode || 400).json({
+          message: err.message || "Credit limit exceeded",
+          creditLimit: err.creditLimit,
+          outstandingBalance: err.outstandingBalance,
+          availableCredit: err.availableCredit,
+          requestedCredit: err.requestedCredit
+        });
+      }
     }
   }
 
@@ -1141,7 +1177,7 @@ const deliverOrder = async (req, res) => {
       const netCollected = sale.paidAmount - (sale.balance || 0);
       if (netCollected > 0) {
         if (order.customer) {
-          const payment = await Payment.create({
+          const paymentPayload = {
             paymentNo: `PAY-${Date.now()}`,
             customer: order.customer,
             amount: netCollected,
@@ -1155,7 +1191,16 @@ const deliverOrder = async (req, res) => {
               }
             ],
             tripId: activeTrip ? activeTrip._id : undefined
-          });
+          };
+
+          if (resolvedPaymentMethod === "cheque") {
+            paymentPayload.chequeNo = chequeNo;
+            paymentPayload.bankName = chequeBank;
+            paymentPayload.chequeDate = chequeDate ? new Date(chequeDate) : new Date();
+            paymentPayload.chequeStatus = "pending";
+          }
+
+          const payment = await Payment.create(paymentPayload);
 
           if (activeTrip) {
             activeTrip.paymentsCollected.push(payment._id);
@@ -1208,7 +1253,11 @@ const deliverOrder = async (req, res) => {
       message: err.message || "Failed to deliver order",
       itemCode: err.itemCode,
       availableQuantity: err.availableQuantity,
-      requestedQuantity: err.requestedQuantity
+      requestedQuantity: err.requestedQuantity,
+      creditLimit: err.creditLimit,
+      outstandingBalance: err.outstandingBalance,
+      availableCredit: err.availableCredit,
+      requestedCredit: err.requestedCredit
     });
   }
 };

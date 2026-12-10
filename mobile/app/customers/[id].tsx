@@ -71,7 +71,11 @@ export default function CustomerProfileScreen() {
     queryKey: ["customer", customerId],
     queryFn: async () => {
       try {
-        return await fetchCustomerById(customerId!);
+        const remote = await fetchCustomerById(customerId!);
+        if (user?.id && remote) {
+          await customersRepository.upsertCustomers(user.id, [remote]);
+        }
+        return remote;
       } catch (err) {
         if (user?.id && customerId) {
           const cached = await customersRepository.getCustomerById(user.id, customerId);
@@ -107,6 +111,7 @@ export default function CustomerProfileScreen() {
 
   const onRefreshAll = async () => {
     await Promise.all([refetchCustomer(), refetchLedger(), refetchUnpaid()]);
+    queryClient.invalidateQueries({ queryKey: ["customers"] });
   };
 
   const handleCallCustomer = () => {

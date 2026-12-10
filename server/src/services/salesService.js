@@ -2,6 +2,7 @@ const Sale = require("../models/Sale");
 const Product = require("../models/Product");
 const StockBatch = require("../models/StockBatch");
 const Return = require("../models/Return");
+const { assertCustomerCreditLimit } = require("../utils/creditLimit");
 
 const createSaleFromPayload = async ({
   items = [],
@@ -199,6 +200,44 @@ const createSaleFromPayload = async ({
     );
   }
 
+  const orderTotal = normalizedItems.reduce((sum, item) => sum + (item.lineTotal || 0), 0);
+  const returnTotal = returns.reduce(
+    (sum, item) => sum + (item.returnTotal || item.quantity * item.returnPrice || 0),
+    0
+  );
+
+  if (returnTotal > orderTotal) {
+    throw new Error("Return total cannot exceed order total");
+  }
+
+  const baseTotal = Math.max(orderTotal - returnTotal, 0);
+
+  // Authoritative percentage and monetary discount calculation
+  let finalDiscount = 0;
+  let finalDiscountPercent = 0;
+
+  if (discountPercent !== undefined && discountPercent !== null && discountPercent !== "") {
+    finalDiscountPercent = Math.min(100, Math.max(0, Number(discountPercent || 0)));
+    finalDiscount = Math.round((baseTotal * (finalDiscountPercent / 100)) * 100) / 100;
+  } else if (discount !== undefined && discount !== null) {
+    finalDiscount = Math.min(baseTotal, Math.max(0, Number(discount || 0)));
+    finalDiscountPercent = baseTotal > 0 ? Math.round((finalDiscount / baseTotal) * 10000) / 100 : 0;
+  }
+
+  const netTotal = Math.max(baseTotal - finalDiscount, 0);
+  const dueAmount = Math.max(netTotal - paidAmount, 0);
+  const balance = Math.max(paidAmount - netTotal, 0);
+
+  let paymentStatus = "paid";
+  if (dueAmount > 0) {
+    paymentStatus = paidAmount > 0 ? "partial" : "credit";
+  }
+
+  // Enforce server-side customer credit limit BEFORE mutating inventory
+  if (customer && dueAmount > 0) {
+    await assertCustomerCreditLimit(customer, dueAmount);
+  }
+
   // Atomic conditional stock deductions with rollback protection against race conditions
   const appliedBatchDeductions = [];
   const appliedProductDeductions = [];
@@ -254,39 +293,6 @@ const createSaleFromPayload = async ({
       await Product.findByIdAndUpdate(ded.productId, { $inc: { totalStock: ded.qty } });
     }
     throw err;
-  }
-
-  const orderTotal = normalizedItems.reduce((sum, item) => sum + (item.lineTotal || 0), 0);
-  const returnTotal = returns.reduce(
-    (sum, item) => sum + (item.returnTotal || item.quantity * item.returnPrice || 0),
-    0
-  );
-
-  if (returnTotal > orderTotal) {
-    throw new Error("Return total cannot exceed order total");
-  }
-
-  const baseTotal = Math.max(orderTotal - returnTotal, 0);
-
-  // Authoritative percentage and monetary discount calculation
-  let finalDiscount = 0;
-  let finalDiscountPercent = 0;
-
-  if (discountPercent !== undefined && discountPercent !== null && discountPercent !== "") {
-    finalDiscountPercent = Math.min(100, Math.max(0, Number(discountPercent || 0)));
-    finalDiscount = Math.round((baseTotal * (finalDiscountPercent / 100)) * 100) / 100;
-  } else if (discount !== undefined && discount !== null) {
-    finalDiscount = Math.min(baseTotal, Math.max(0, Number(discount || 0)));
-    finalDiscountPercent = baseTotal > 0 ? Math.round((finalDiscount / baseTotal) * 10000) / 100 : 0;
-  }
-
-  const netTotal = Math.max(baseTotal - finalDiscount, 0);
-  const dueAmount = Math.max(netTotal - paidAmount, 0);
-  const balance = Math.max(paidAmount - netTotal, 0);
-
-  let paymentStatus = "paid";
-  if (dueAmount > 0) {
-    paymentStatus = paidAmount > 0 ? "partial" : "credit";
   }
 
   const sale = await Sale.create({

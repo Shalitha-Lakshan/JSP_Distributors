@@ -831,7 +831,7 @@ const getManagerDashboard = async (req, res) => {
     // Real-time active trips & pending audits (always return current live status)
     const activeTrips = await TripSession.find({ status: "active" })
       .populate("rep", "name")
-      .select("tripNo route expectedCollections startTime createdAt");
+      .select("tripNo route status expectedCollections expenses startTime createdAt");
 
     const pendingAudits = await TripSession.find({ status: "pending_audit" })
       .populate("rep", "name")

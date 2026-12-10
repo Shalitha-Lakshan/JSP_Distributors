@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import api from "../api/client";
+import ForceEndTripModal from "../components/ForceEndTripModal";
 
 const formatCurrency = (value) => `Rs. ${Number(value || 0).toLocaleString("en-LK")}`;
 
@@ -68,6 +69,7 @@ const TripManagementPage = () => {
   const [actualCheque, setActualCheque] = useState("");
   const [auditNotes, setAuditNotes] = useState("");
   const [endingTrip, setEndingTrip] = useState(false);
+  const [forceEndTarget, setForceEndTarget] = useState(null);
 
   const authHeader = useMemo(() => {
     const token = localStorage.getItem("token");
@@ -187,6 +189,15 @@ const TripManagementPage = () => {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleForceEndSuccess = async (updatedTrip) => {
+    setError("");
+    setSuccess(
+      `Trip Session ${updatedTrip.tripNo} was force-ended and moved to Pending Audit. You can now review variances and approve it.`
+    );
+    await loadData();
+    await handleViewDetails(updatedTrip._id);
   };
 
   return (
@@ -443,20 +454,51 @@ const TripManagementPage = () => {
             {/* Read-Only Details Panel for Rep OR Auditing Panel for Manager */}
             {selectedTrip && (
               <div className="rounded-2xl bg-white/90 p-6 shadow space-y-6 border border-slatewash/40">
-                <div className="flex items-center justify-between border-b border-slatewash pb-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slatewash pb-4">
                   <div>
                     <h2 className="text-lg font-bold text-ink">Trip Details: {selectedTrip.tripNo}</h2>
                     <p className="text-xs text-ink/50 mt-0.5">
                       Rep: <span className="font-semibold text-ink/80">{selectedTrip.rep?.name}</span> | Route: <span className="font-semibold text-ink/80">{selectedTrip.route}</span>
                     </p>
                   </div>
-                  <button
-                    onClick={() => setSelectedTrip(null)}
-                    className="rounded-lg border border-slatewash px-4 py-2 text-xs font-semibold text-ink/75 hover:bg-slatewash hover:text-ink transition"
-                  >
-                    Close
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {isManagerOrAdmin && selectedTrip.status === "active" && (
+                      <button
+                        type="button"
+                        onClick={() => setForceEndTarget(selectedTrip)}
+                        className="rounded-lg bg-red-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-red-700 transition shadow-sm"
+                      >
+                        Force End Trip
+                      </button>
+                    )}
+                    <button
+                      onClick={() => setSelectedTrip(null)}
+                      className="rounded-lg border border-slatewash px-4 py-2 text-xs font-semibold text-ink/75 hover:bg-slatewash hover:text-ink transition"
+                    >
+                      Close
+                    </button>
+                  </div>
                 </div>
+
+                {/* Force-Ended Metadata Notice */}
+                {selectedTrip.forceEndedAt && (
+                  <div className="rounded-xl border border-red-200 bg-red-50/70 p-4 text-xs space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold uppercase tracking-wider text-[10px] text-red-700">
+                        Force-Ended by Manager / Admin
+                      </span>
+                      <span className="text-[11px] font-medium text-red-700/80">
+                        {selectedTrip.forceEndedBy?.name ? `By ${selectedTrip.forceEndedBy.name} · ` : ""}
+                        {formatDateTime(selectedTrip.forceEndedAt)}
+                      </span>
+                    </div>
+                    {selectedTrip.forceEndReason && (
+                      <div className="text-ink font-semibold text-sm">
+                        &ldquo;{selectedTrip.forceEndReason}&rdquo;
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="space-y-4">
                   <h3 className="text-sm font-bold text-ink uppercase tracking-wider">Cash & Cheque Reconciliation</h3>
@@ -733,17 +775,25 @@ const TripManagementPage = () => {
             </h2>
             <div className="space-y-3 max-h-[580px] overflow-y-auto pr-1">
               {tripsList.map((trip) => (
-                <button
+                <div
                   key={trip._id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => handleViewDetails(trip._id)}
-                  className={`w-full text-left rounded-xl p-4 transition border flex flex-col gap-2.5 group
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      handleViewDetails(trip._id);
+                    }
+                  }}
+                  className={`w-full cursor-pointer text-left rounded-xl p-4 transition border flex flex-col gap-2.5 group
                     ${selectedTrip?._id === trip._id 
                       ? "bg-slatewash border-ink shadow-sm" 
                       : "bg-slatewash/30 border-slatewash hover:bg-slatewash/60 hover:border-slatewash"
                     }
                   `}
                 >
-                  <div className="flex items-center justify-between w-full">
+                  <div className="flex items-center justify-between w-full gap-2">
                     <span className="font-bold text-sm text-ink group-hover:text-clay transition-colors">{trip.tripNo}</span>
                     <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider
                       ${trip.status === "approved" 
@@ -767,11 +817,23 @@ const TripManagementPage = () => {
                         <span className="font-semibold text-ink/80 truncate">{trip.rep?.name}</span>
                       </div>
                     )}
-                    <div className="text-[10px] text-ink/40 pt-1 border-t border-slatewash/60">
-                      Started: {formatDateTime(trip.startTime)}
+                    <div className="flex items-center justify-between gap-2 text-[10px] text-ink/40 pt-1.5 border-t border-slatewash/60">
+                      <span>Started: {formatDateTime(trip.startTime)}</span>
+                      {isManagerOrAdmin && trip.status === "active" && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setForceEndTarget(trip);
+                          }}
+                          className="rounded-md bg-red-600 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-red-700 transition shadow-xs shrink-0"
+                        >
+                          Force End Trip
+                        </button>
+                      )}
                     </div>
                   </div>
-                </button>
+                </div>
               ))}
 
               {tripsList.length === 0 && (
@@ -784,6 +846,12 @@ const TripManagementPage = () => {
           
         </div>
       )}
+
+      <ForceEndTripModal
+        trip={forceEndTarget}
+        onClose={() => setForceEndTarget(null)}
+        onSuccess={handleForceEndSuccess}
+      />
     </section>
   );
 };

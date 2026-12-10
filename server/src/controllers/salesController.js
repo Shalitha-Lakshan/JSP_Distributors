@@ -1,9 +1,89 @@
+const mongoose = require("mongoose");
 const Sale = require("../models/Sale");
+const Order = require("../models/Order");
+const Product = require("../models/Product");
+const StockBatch = require("../models/StockBatch");
+const Return = require("../models/Return");
 const MonthlySalesSnapshot = require("../models/MonthlySalesSnapshot");
 const { createSaleFromPayload } = require("../services/salesService");
 const TripSession = require("../models/TripSession");
 const Customer = require("../models/Customer");
 const Payment = require("../models/Payment");
+
+const round2 = (val) => Math.round(Number(val || 0) * 100) / 100;
+
+const restoreSaleStock = async (saleItems, session = null) => {
+  const restoreBatches = [];
+  const stockUpdates = new Map();
+
+  for (const item of saleItems || []) {
+    const usedBatches = item.usedBatches || [];
+    let batchQtySum = 0;
+
+    for (const batch of usedBatches) {
+      const bId = batch.batchId?._id || batch.batchId;
+      const bQty = Number(batch.qty || 0);
+      if (bId && bQty > 0) {
+        batchQtySum += bQty;
+        restoreBatches.push({
+          updateOne: {
+            filter: { _id: bId },
+            update: { $inc: { remainingQty: bQty } }
+          }
+        });
+      }
+    }
+
+    const pId = item.product?._id || item.product || item.productId?._id || item.productId;
+    const restoreProductQty = batchQtySum > 0 ? batchQtySum : Number(item.quantity || 0);
+    if (pId && restoreProductQty > 0) {
+      const pIdStr = pId.toString();
+      stockUpdates.set(pIdStr, (stockUpdates.get(pIdStr) || 0) + restoreProductQty);
+    }
+  }
+
+  const opts = session ? { session } : {};
+
+  if (restoreBatches.length > 0) {
+    await StockBatch.bulkWrite(restoreBatches, opts);
+  }
+
+  if (stockUpdates.size > 0) {
+    await Product.bulkWrite(
+      [...stockUpdates.entries()].map(([productId, qty]) => ({
+        updateOne: {
+          filter: { _id: productId },
+          update: { $inc: { totalStock: qty } }
+        }
+      })),
+      opts
+    );
+  }
+};
+
+const hasProcessedLinkedReturns = (linkedReturns = []) => {
+  return linkedReturns.some((ret) => {
+    if (
+      ret.status === "dispatched" ||
+      Boolean(ret.dispatchedAt) ||
+      Boolean(ret.supplierInvoiceNo) ||
+      (ret.inspectionStatus && ret.inspectionStatus !== "pending_inspection") ||
+      Boolean(ret.inspectedAt)
+    ) {
+      return true;
+    }
+
+    return (ret.items || []).some(
+      (item) =>
+        item.status === "dispatched" ||
+        Boolean(item.dispatchedAt) ||
+        Boolean(item.supplierInvoiceNo) ||
+        (item.inspectionStatus && item.inspectionStatus !== "pending_inspection") ||
+        Number(item.approvedResellableQty || 0) > 0 ||
+        Boolean(item.stockBatchId)
+    );
+  });
+};
 
 const createSale = async (req, res) => {
   const {
@@ -57,7 +137,7 @@ const createSale = async (req, res) => {
 
       // If a payment is collected at POS, record it as a Payment transaction
       if (netCollected > 0) {
-        const payment = await Payment.create({
+        const paymentPayload = {
           paymentNo: `PAY-${Date.now()}`,
           customer,
           amount: netCollected,
@@ -71,7 +151,16 @@ const createSale = async (req, res) => {
             }
           ],
           tripId: activeTrip ? activeTrip._id : undefined
-        });
+        };
+
+        if (paymentMethod === "cheque") {
+          paymentPayload.chequeNo = chequeNo;
+          paymentPayload.bankName = chequeBank;
+          paymentPayload.chequeDate = chequeDate ? new Date(chequeDate) : new Date();
+          paymentPayload.chequeStatus = "pending";
+        }
+
+        const payment = await Payment.create(paymentPayload);
 
         if (activeTrip) {
           activeTrip.paymentsCollected.push(payment._id);
@@ -96,7 +185,11 @@ const createSale = async (req, res) => {
       message: err.message || "Failed to complete sale",
       itemCode: err.itemCode,
       availableQuantity: err.availableQuantity,
-      requestedQuantity: err.requestedQuantity
+      requestedQuantity: err.requestedQuantity,
+      creditLimit: err.creditLimit,
+      outstandingBalance: err.outstandingBalance,
+      availableCredit: err.availableCredit,
+      requestedCredit: err.requestedCredit
     });
   }
 };
@@ -150,15 +243,214 @@ const getSaleByInvoice = async (req, res) => {
 };
 
 const cancelSale = async (req, res) => {
-  const sale = await Sale.findByIdAndUpdate(
-    req.params.id,
-    { status: "cancelled", paymentStatus: "cancelled" },
-    { new: true }
-  );
-  if (!sale) {
-    return res.status(404).json({ message: "Sale not found" });
+  try {
+    const sale = await Sale.findById(req.params.id);
+    if (!sale) {
+      return res.status(404).json({ message: "Sale not found" });
+    }
+
+    // 1. Idempotency safeguard: repeated calls return the cancelled sale safely without double reversal
+    if (sale.status === "cancelled") {
+      await sale.populate([
+        { path: "customer", select: "name phone address customerType" },
+        { path: "cashier", select: "name" },
+        { path: "tripId", select: "route" }
+      ]);
+      return res.json(sale);
+    }
+
+    // 2. Require a non-empty cancellation reason
+    const reason = (req.body?.reason || req.body?.cancellationReason || "").trim();
+    if (!reason) {
+      return res.status(400).json({ message: "Cancellation reason is required." });
+    }
+
+    // 3. Block cancellation if linked returns have already been inspected/restocked or dispatched
+    const returnOrConditions = [{ saleId: sale._id }];
+    if (sale.orderId) {
+      returnOrConditions.push({ orderId: sale.orderId });
+    }
+    const embeddedReturnIds = (sale.returns || [])
+      .map((r) => r.returnId)
+      .filter(Boolean);
+    if (embeddedReturnIds.length > 0) {
+      returnOrConditions.push({ _id: { $in: embeddedReturnIds } });
+    }
+
+    const linkedReturns = await Return.find({
+      $or: returnOrConditions,
+      collectionStatus: { $ne: "voided" }
+    });
+
+    if (hasProcessedLinkedReturns(linkedReturns)) {
+      return res.status(400).json({
+        message:
+          "Cannot cancel sale because linked returns have already been inspected, restocked, or dispatched."
+      });
+    }
+
+    const now = new Date();
+    const unpaidDue = round2(sale.dueAmount || 0);
+    const previousStatus = sale.status;
+    const previousPaymentStatus = sale.paymentStatus;
+    const previousDueAmount = sale.dueAmount;
+
+    let isReplicaSet = false;
+    try {
+      const topologyType = mongoose.connection?.client?.topology?.description?.type;
+      if (topologyType === "ReplicaSetWithPrimary" || topologyType === "Sharded") {
+        isReplicaSet = true;
+      }
+    } catch {
+      isReplicaSet = false;
+    }
+
+    const applySideEffects = async (session = null) => {
+      const opts = session ? { session } : {};
+
+      // Restore exact FIFO batch quantities and product totalStock
+      if (sale.items && sale.items.length > 0) {
+        await restoreSaleStock(sale.items, session);
+      }
+
+      // Subtract unpaid dueAmount from customer outstandingBalance (never below 0)
+      if (sale.customer && unpaidDue > 0) {
+        const customerQuery = Customer.findById(sale.customer);
+        const customerDoc = session ? await customerQuery.session(session) : await customerQuery;
+        if (customerDoc) {
+          customerDoc.outstandingBalance = Math.max(
+            0,
+            round2((customerDoc.outstandingBalance || 0) - unpaidDue)
+          );
+          await customerDoc.save(opts);
+        }
+      }
+
+      // Update any linked Order status consistently
+      if (sale.orderId) {
+        await Order.findByIdAndUpdate(
+          sale.orderId,
+          {
+            $set: {
+              orderStatus: "cancelled",
+              paymentStatus: "not_collected",
+              dueAmount: 0,
+              stockReserved: false,
+              cancellationReason: reason,
+              cancelledBy: req.user?._id,
+              cancelledAt: now
+            }
+          },
+          opts
+        );
+      }
+
+      // Void any uninspected/undispatched linked returns so they cannot be inspected later
+      if (linkedReturns.length > 0) {
+        await Return.updateMany(
+          { _id: { $in: linkedReturns.map((r) => r._id) } },
+          {
+            $set: {
+              collectionStatus: "voided",
+              financialAdjustmentStatus: "voided",
+              updatedBy: req.user?._id
+            }
+          },
+          opts
+        );
+      }
+    };
+
+    if (isReplicaSet) {
+      const session = await mongoose.startSession();
+      session.startTransaction();
+      try {
+        const currentSale = await Sale.findById(req.params.id).session(session);
+        if (!currentSale || currentSale.status === "cancelled") {
+          await session.abortTransaction();
+          session.endSession();
+          return res.json(currentSale || sale);
+        }
+
+        currentSale.status = "cancelled";
+        currentSale.paymentStatus = "cancelled";
+        currentSale.dueAmount = 0;
+        currentSale.cancellationReason = reason;
+        currentSale.cancelledBy = req.user?._id;
+        currentSale.cancelledAt = now;
+        await currentSale.save({ session });
+
+        await applySideEffects(session);
+
+        await session.commitTransaction();
+        session.endSession();
+
+        await currentSale.populate([
+          { path: "customer", select: "name phone address customerType" },
+          { path: "cashier", select: "name" },
+          { path: "tripId", select: "route" }
+        ]);
+        return res.json(currentSale);
+      } catch (txErr) {
+        await session.abortTransaction();
+        session.endSession();
+        throw txErr;
+      }
+    } else {
+      // Standalone MongoDB: atomic state lock + rollback protection
+      const lockedSale = await Sale.findOneAndUpdate(
+        { _id: sale._id, status: { $ne: "cancelled" } },
+        {
+          $set: {
+            status: "cancelled",
+            paymentStatus: "cancelled",
+            dueAmount: 0,
+            cancellationReason: reason,
+            cancelledBy: req.user?._id,
+            cancelledAt: now
+          }
+        },
+        { new: true }
+      );
+
+      if (!lockedSale) {
+        const recheck = await Sale.findById(req.params.id)
+          .populate("customer", "name phone address customerType")
+          .populate("cashier", "name")
+          .populate("tripId", "route");
+        if (recheck?.status === "cancelled") {
+          return res.json(recheck);
+        }
+        return res.status(409).json({ message: "Sale state conflict during cancellation" });
+      }
+
+      try {
+        await applySideEffects(null);
+      } catch (reverseErr) {
+        await Sale.findByIdAndUpdate(sale._id, {
+          $set: {
+            status: previousStatus,
+            paymentStatus: previousPaymentStatus,
+            dueAmount: previousDueAmount
+          },
+          $unset: { cancellationReason: 1, cancelledBy: 1, cancelledAt: 1 }
+        });
+        throw reverseErr;
+      }
+
+      await lockedSale.populate([
+        { path: "customer", select: "name phone address customerType" },
+        { path: "cashier", select: "name" },
+        { path: "tripId", select: "route" }
+      ]);
+      return res.json(lockedSale);
+    }
+  } catch (err) {
+    console.error("[cancelSale Error]:", err);
+    return res.status(err.status || 500).json({
+      message: err.message || "Failed to cancel sale"
+    });
   }
-  return res.json(sale);
 };
 
 const getSalePdf = async (_req, res) => {

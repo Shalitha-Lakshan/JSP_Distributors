@@ -130,8 +130,20 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
                 />
                 {isCheque && (
                   <Badge
-                    label={payment.chequeStatus ? payment.chequeStatus.toUpperCase() : "PENDING"}
-                    variant={payment.chequeStatus === "cleared" ? "success" : "warning"}
+                    label={
+                      payment.chequeStatus === "returned"
+                        ? "RETURNED / BOUNCED"
+                        : payment.chequeStatus
+                        ? payment.chequeStatus.toUpperCase()
+                        : "PENDING"
+                    }
+                    variant={
+                      payment.chequeStatus === "cleared"
+                        ? "success"
+                        : payment.chequeStatus === "returned"
+                        ? "danger"
+                        : "warning"
+                    }
                     size="sm"
                     style={{ marginLeft: 6 }}
                   />
@@ -157,6 +169,21 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
                     {payment.chequeDate ? new Date(payment.chequeDate).toLocaleDateString() : "-"}
                   </Text>
                 </View>
+                {payment.chequeStatus === "returned" && payment.chequeBounceReason ? (
+                  <View style={[styles.chequeRow, { marginTop: 4 }]}>
+                    <Text style={[styles.chequeLabel, { color: Colors.danger, fontWeight: "700" }]}>
+                      Bounce Reason:
+                    </Text>
+                    <Text
+                      style={[
+                        styles.chequeValue,
+                        { color: Colors.danger, flex: 1, textAlign: "right", marginLeft: 8 }
+                      ]}
+                    >
+                      {payment.chequeBounceReason}
+                    </Text>
+                  </View>
+                ) : null}
               </View>
             )}
 

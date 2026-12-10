@@ -12,7 +12,7 @@ import {
   TouchableOpacity,
   View
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -59,6 +59,11 @@ const formatDateTime = (dateStr?: string) => {
 
 export default function DailyClosingScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ tripId?: string }>();
+  const rawTripId = Array.isArray(params.tripId) ? params.tripId[0] : params.tripId;
+  const requestedTripId = rawTripId && rawTripId.trim() ? rawTripId.trim() : undefined;
+  const isHistoricalView = Boolean(requestedTripId);
+
   const queryClient = useQueryClient();
   const { isTablet, isLargeTablet, contentMaxWidth } = useResponsive();
   const { fetchActiveTrip } = useTripStore();
@@ -70,15 +75,77 @@ export default function DailyClosingScreen() {
   const [showChequesDetail, setShowChequesDetail] = useState(false);
   const [isInitialized, setIsInitialized] = useState(false);
 
-  // Fetch Daily Closing Summary (scoped to active or pending_audit trip)
+  // Reset form initialization whenever switching between active and historical tripId
+  useEffect(() => {
+    setIsInitialized(false);
+    setActualCashStr("");
+    setActualChequeStr("");
+    setRemarks("");
+    setShowChequesDetail(false);
+  }, [requestedTripId]);
+
+  // Fetch Daily Closing Summary (historical trip by tripId OR active/pending_audit trip)
   const {
     data: closingData,
     isLoading,
     isRefetching,
     refetch
   } = useQuery<DailyClosingSummary>({
-    queryKey: ["daily-closing"],
-    queryFn: () => tripsApi.getDailyClosing(),
+    queryKey: ["daily-closing", requestedTripId || "active"],
+    queryFn: async () => {
+      if (!requestedTripId) {
+        return await tripsApi.getDailyClosing();
+      }
+
+      const [tripDetails, closingReport] = await Promise.all([
+        tripsApi.getTripDetails(requestedTripId),
+        tripsApi.getDailyClosing(requestedTripId).catch(() => null)
+      ]);
+
+      const totalExp = (tripDetails.expenses || []).reduce(
+        (sum, e) => sum + (Number(e.amount) || 0),
+        0
+      );
+      const expectedCashGrossFallback = Number(tripDetails.expectedCollections?.cash || 0);
+      const expectedCashNetFallback = Math.max(0, expectedCashGrossFallback - totalExp);
+      const expectedChequeFallback = Number(tripDetails.expectedCollections?.cheque || 0);
+      const repNameFromTrip =
+        typeof tripDetails.rep === "object" ? tripDetails.rep?.name : undefined;
+
+      return {
+        tripId: tripDetails._id,
+        tripNo: closingReport?.tripNo || tripDetails.tripNo,
+        route: closingReport?.route || tripDetails.route,
+        status: closingReport?.status || tripDetails.status,
+        startTime: closingReport?.startTime || tripDetails.startTime,
+        endTime: closingReport?.endTime || tripDetails.endTime,
+        repName: closingReport?.repName || repNameFromTrip || "Sales Representative",
+        totalInvoices: closingReport?.totalInvoices ?? 0,
+        totalOrders: closingReport?.totalOrders ?? (tripDetails.ordersBooked?.length || 0),
+        grossSales: closingReport?.grossSales ?? 0,
+        returns: closingReport?.returns ?? 0,
+        expenses: closingReport?.expenses ?? totalExp,
+        netSales: closingReport?.netSales ?? 0,
+        discounts: closingReport?.discounts ?? 0,
+        netCashCollection: closingReport?.netCashCollection ?? expectedCashNetFallback,
+        expensesList: closingReport?.expensesList || tripDetails.expenses || [],
+        expectedCollections: closingReport?.expectedCollections || {
+          cash: expectedCashNetFallback,
+          cashGross: expectedCashGrossFallback,
+          cheque: expectedChequeFallback,
+          total: expectedCashNetFallback + expectedChequeFallback
+        },
+        collectionsBreakdown: closingReport?.collectionsBreakdown,
+        chequesList: closingReport?.chequesList || [],
+        actualCollections: closingReport?.actualCollections || tripDetails.actualCollections,
+        varianceCollections: closingReport?.varianceCollections || tripDetails.varianceCollections,
+        repRemarks: closingReport?.repRemarks ?? tripDetails.repRemarks,
+        excessHandling: closingReport?.excessHandling || tripDetails.excessHandling,
+        auditedBy: closingReport?.auditedBy || tripDetails.auditedBy,
+        auditedAt: closingReport?.auditedAt || tripDetails.auditedAt,
+        auditNotes: closingReport?.auditNotes ?? tripDetails.auditNotes
+      };
+    },
     staleTime: 30 * 1000
   });
 
@@ -86,6 +153,7 @@ export default function DailyClosingScreen() {
   const isTripActive = tripStatus === "active";
   const isPendingAudit = tripStatus === "pending_audit";
   const isApproved = tripStatus === "approved";
+  const isEditable = !isHistoricalView && isTripActive;
 
   // System Authoritative Expected Remittance Figures
   const expectedCashGross = closingData?.expectedCollections?.cashGross ?? 0;
@@ -98,13 +166,13 @@ export default function DailyClosingScreen() {
   // Initialize entered values with saved counts or expected figures
   useEffect(() => {
     if (closingData && !isInitialized) {
-      if (isPendingAudit || isApproved) {
+      if (!isEditable || isPendingAudit || isApproved) {
         setActualCashStr(String(closingData.actualCollections?.cash ?? ""));
         setActualChequeStr(String(closingData.actualCollections?.cheque ?? ""));
         if (closingData.repRemarks) {
           setRemarks(closingData.repRemarks);
         }
-      } else if (isTripActive) {
+      } else if (isEditable) {
         // Pre-fill expected amounts as initial helper so rep only adjusts if variance exists
         setActualCashStr(String(expectedCashNet || ""));
         setActualChequeStr(String(expectedCheque || ""));
@@ -114,7 +182,7 @@ export default function DailyClosingScreen() {
       }
       setIsInitialized(true);
     }
-  }, [closingData, isInitialized, isTripActive, isPendingAudit, isApproved, expectedCashNet, expectedCheque]);
+  }, [closingData, isInitialized, isEditable, isPendingAudit, isApproved, expectedCashNet, expectedCheque]);
 
   // Parse numerical inputs
   const parsedActualCash = useMemo(() => {
@@ -131,18 +199,18 @@ export default function DailyClosingScreen() {
 
   // Live Variances
   const cashVariance = useMemo(() => {
-    if (!isTripActive && closingData?.varianceCollections) {
+    if (!isEditable && closingData?.varianceCollections) {
       return closingData.varianceCollections.cash || 0;
     }
     return Math.round((parsedActualCash - expectedCashNet) * 100) / 100;
-  }, [isTripActive, closingData, parsedActualCash, expectedCashNet]);
+  }, [isEditable, closingData, parsedActualCash, expectedCashNet]);
 
   const chequeVariance = useMemo(() => {
-    if (!isTripActive && closingData?.varianceCollections) {
+    if (!isEditable && closingData?.varianceCollections) {
       return closingData.varianceCollections.cheque || 0;
     }
     return Math.round((parsedActualCheque - expectedCheque) * 100) / 100;
-  }, [isTripActive, closingData, parsedActualCheque, expectedCheque]);
+  }, [isEditable, closingData, parsedActualCheque, expectedCheque]);
 
   // Submit Audit Mutation
   const submitAuditMutation = useMutation({
@@ -188,7 +256,7 @@ export default function DailyClosingScreen() {
       return;
     }
 
-    if (!isTripActive) return;
+    if (!isEditable) return;
 
     if (parsedActualCash < 0 || parsedActualCheque < 0) {
       Alert.alert("Invalid Input", "Please enter valid non-negative collection amounts.");
@@ -262,8 +330,14 @@ export default function DailyClosingScreen() {
           <ArrowLeft size={22} color={Colors.ink} />
         </TouchableOpacity>
         <View style={styles.headerTitleContainer}>
-          <Text style={styles.headerTitle}>Daily Shift Closing</Text>
-          <Text style={styles.headerSubtitle}>Reconciliation & Manager Audit</Text>
+          <Text style={styles.headerTitle}>
+            {isHistoricalView ? "Shift Reconciliation" : "Daily Shift Closing"}
+          </Text>
+          <Text style={styles.headerSubtitle}>
+            {isHistoricalView
+              ? "Historical Trip Summary (Read-Only)"
+              : "Reconciliation & Manager Audit"}
+          </Text>
         </View>
         <TouchableOpacity
           onPress={() => router.push("/trips/history" as any)}
@@ -289,6 +363,21 @@ export default function DailyClosingScreen() {
           />
         }
       >
+        {/* Historical Read-Only Banner (when viewing active trip from Trip History) */}
+        {isHistoricalView && isTripActive && (
+          <View style={styles.pendingAuditBanner}>
+            <Info size={20} color="#0369a1" style={{ marginRight: 10 }} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.pendingAuditTitle, { color: "#0369a1" }]}>
+                Historical View (Read-Only)
+              </Text>
+              <Text style={styles.pendingAuditDesc}>
+                Viewing trip #{closingData?.tripNo} from Trip History in read-only mode. Open Daily Closing from Home to submit shift reconciliation.
+              </Text>
+            </View>
+          </View>
+        )}
+
         {/* State Banner: Pending Audit / Approved / No Active Session */}
         {isPendingAudit ? (
           <View style={styles.pendingAuditBanner}>
@@ -544,9 +633,9 @@ export default function DailyClosingScreen() {
           <View style={styles.reconciliationCard}>
             <Text style={styles.reconcileTitle}>Physical Collections & Reconciliation</Text>
             <Text style={styles.reconcileSub}>
-              {isTripActive
+              {isEditable
                 ? "Count your physical cash and cheques, declare the actual figures, and verify variances."
-                : "Declared actual counts and verified closing variances."}
+                : "Declared actual counts and verified closing variances (read-only)."}
             </Text>
 
             {/* A. Cash Reconciliation */}
@@ -558,7 +647,7 @@ export default function DailyClosingScreen() {
                 </Text>
               </View>
 
-              {isTripActive ? (
+              {isEditable ? (
                 <View style={styles.amountInputBox}>
                   <Text style={styles.currencyPrefix}>Rs.</Text>
                   <TextInput
@@ -620,7 +709,7 @@ export default function DailyClosingScreen() {
                 </Text>
               </View>
 
-              {isTripActive ? (
+              {isEditable ? (
                 <View style={styles.amountInputBox}>
                   <Text style={styles.currencyPrefix}>Rs.</Text>
                   <TextInput
@@ -685,7 +774,7 @@ export default function DailyClosingScreen() {
             )}
 
             {/* Sales Rep Remarks / Shortage Explanation (Policy 1) */}
-            {isTripActive ? (
+            {isEditable ? (
               <View style={styles.remarksContainer}>
                 <View style={styles.remarksHeaderRow}>
                   <Text style={styles.remarksLabel}>Sales Representative Remarks</Text>
@@ -740,13 +829,18 @@ export default function DailyClosingScreen() {
               <View style={styles.summaryLineRow}>
                 <Text style={styles.remitBoxLabel}>Total Physical Declared Remittance:</Text>
                 <Text style={[styles.remitBoxValue, { color: Colors.ink }]}>
-                  {formatCurrency(parsedActualCash + parsedActualCheque)}
+                  {formatCurrency(
+                    isEditable
+                      ? parsedActualCash + parsedActualCheque
+                      : (closingData?.actualCollections?.cash || 0) +
+                        (closingData?.actualCollections?.cheque || 0)
+                  )}
                 </Text>
               </View>
             </View>
 
-            {/* Submit Closing Button (Active Trip Only) */}
-            {isTripActive && (
+            {/* Submit Closing Button (Active Trip Only, Hidden in Read-Only Historical View) */}
+            {isEditable && (
               <TouchableOpacity
                 style={[
                   styles.submitClosingBtn,

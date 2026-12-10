@@ -77,6 +77,7 @@ apiClient.interceptors.response.use(
 
     const enhancedError = new Error(message);
     (enhancedError as any).status = error.response?.status;
+    (enhancedError as any).data = error.response?.data;
     (enhancedError as any).originalError = error;
 
     return Promise.reject(enhancedError);

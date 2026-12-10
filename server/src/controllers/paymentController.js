@@ -199,11 +199,14 @@ const receivePayment = async (req, res) => {
   }
 };
 
+const round2 = (val) => Math.round(Number(val || 0) * 100) / 100;
+
 const getPayment = async (req, res) => {
   try {
     const payment = await Payment.findById(req.params.id)
       .populate("customer", "name phone address customerType")
       .populate("receivedBy", "name")
+      .populate("chequeStatusUpdatedBy", "name")
       .populate("tripId", "tripNo route");
 
     if (!payment) {
@@ -220,6 +223,159 @@ const getPayment = async (req, res) => {
     return res.json(payment);
   } catch (err) {
     return res.status(500).json({ message: err.message || "Failed to fetch payment." });
+  }
+};
+
+const updateChequeStatus = async (req, res) => {
+  try {
+    const targetStatus = (req.body?.chequeStatus || req.body?.status || "").trim().toLowerCase();
+    const bounceReason = (req.body?.bounceReason || req.body?.reason || "").trim();
+
+    if (!["cleared", "returned"].includes(targetStatus)) {
+      return res.status(400).json({
+        message: "Invalid cheque status. Allowed values are 'cleared' or 'returned'."
+      });
+    }
+
+    const payment = await Payment.findById(req.params.id);
+    if (!payment) {
+      return res.status(404).json({ message: "Payment not found" });
+    }
+
+    if (payment.paymentMethod !== "cheque") {
+      return res.status(400).json({
+        message: "Cheque status can only be updated for cheque payments."
+      });
+    }
+
+    const currentStatus = payment.chequeStatus || "pending";
+    if (currentStatus === "returned") {
+      return res.status(400).json({
+        message: "This cheque has already been marked as returned (bounced) and cannot be modified further."
+      });
+    }
+
+    if (currentStatus !== "pending") {
+      return res.status(400).json({
+        message: `Only pending cheques can be updated. This cheque is already ${currentStatus}.`
+      });
+    }
+
+    if (targetStatus === "returned" && !bounceReason) {
+      return res.status(400).json({
+        message: "Bounce reason is required when marking a cheque as returned."
+      });
+    }
+
+    const now = new Date();
+    const updateSet = {
+      chequeStatus: targetStatus,
+      chequeStatusUpdatedBy: req.user?._id,
+      chequeStatusUpdatedAt: now
+    };
+    if (targetStatus === "returned") {
+      updateSet.chequeBounceReason = bounceReason;
+    }
+
+    // Atomic state lock to prevent duplicate bounce reversals under concurrent requests
+    const lockedPayment = await Payment.findOneAndUpdate(
+      {
+        _id: payment._id,
+        paymentMethod: "cheque",
+        $or: [
+          { chequeStatus: "pending" },
+          { chequeStatus: { $exists: false } },
+          { chequeStatus: null }
+        ]
+      },
+      { $set: updateSet },
+      { new: true }
+    );
+
+    if (!lockedPayment) {
+      const latest = await Payment.findById(payment._id);
+      if (latest?.chequeStatus === "returned") {
+        return res.status(400).json({
+          message: "This cheque has already been marked as returned (bounced) and cannot be modified further."
+        });
+      }
+      return res.status(409).json({
+        message: `Cheque status was already changed to '${latest?.chequeStatus || "unknown"}'.`
+      });
+    }
+
+    // If bounced/returned, reverse customer balance and re-open allocated invoices
+    if (targetStatus === "returned") {
+      try {
+        const paymentAmount = round2(lockedPayment.amount || 0);
+
+        if (lockedPayment.customer && paymentAmount > 0) {
+          await Customer.findByIdAndUpdate(lockedPayment.customer, {
+            $inc: { outstandingBalance: paymentAmount }
+          });
+        }
+
+        for (const alloc of lockedPayment.allocations || []) {
+          const allocAmt = round2(alloc.allocatedAmount || 0);
+          if (allocAmt <= 0) continue;
+
+          const sale = alloc.invoice
+            ? await Sale.findById(alloc.invoice)
+            : alloc.invoiceNo
+            ? await Sale.findOne({ invoiceNo: alloc.invoiceNo })
+            : null;
+
+          if (!sale || sale.status === "cancelled") {
+            continue;
+          }
+
+          const nextPaid = Math.max(0, round2((sale.paidAmount || 0) - allocAmt));
+          const maxDue = round2(sale.netTotal || 0);
+          const nextDue = Math.min(maxDue, round2((sale.dueAmount || 0) + allocAmt));
+
+          let nextPaymentStatus = "paid";
+          if (nextDue > 0) {
+            nextPaymentStatus = nextPaid > 0 ? "partial" : "credit";
+          }
+
+          sale.paidAmount = nextPaid;
+          sale.dueAmount = nextDue;
+          sale.paymentStatus = nextPaymentStatus;
+          await sale.save();
+
+          if (sale.orderId) {
+            const linkedOrder = await Order.findById(sale.orderId);
+            if (linkedOrder && linkedOrder.orderStatus !== "cancelled") {
+              linkedOrder.paidAmount = nextPaid;
+              linkedOrder.dueAmount = nextDue;
+              linkedOrder.paymentStatus = nextPaymentStatus;
+              await linkedOrder.save();
+            }
+          }
+        }
+      } catch (reversalErr) {
+        // Roll back cheque status if reversal throws
+        await Payment.findByIdAndUpdate(payment._id, {
+          $set: { chequeStatus: "pending" },
+          $unset: {
+            chequeBounceReason: 1,
+            chequeStatusUpdatedBy: 1,
+            chequeStatusUpdatedAt: 1
+          }
+        });
+        throw reversalErr;
+      }
+    }
+
+    const populatedPayment = await Payment.findById(lockedPayment._id)
+      .populate("customer", "name phone address customerType outstandingBalance")
+      .populate("receivedBy", "name")
+      .populate("chequeStatusUpdatedBy", "name")
+      .populate("tripId", "tripNo route");
+
+    return res.json(populatedPayment || lockedPayment);
+  } catch (err) {
+    return res.status(500).json({ message: err.message || "Failed to update cheque status." });
   }
 };
 
@@ -246,7 +402,8 @@ const listPayments = async (req, res) => {
   const payments = await Payment.find(filter)
     .sort({ createdAt: -1 })
     .populate("customer", "name phone")
-    .populate("receivedBy", "name");
+    .populate("receivedBy", "name")
+    .populate("chequeStatusUpdatedBy", "name");
   return res.json(payments);
 };
 
@@ -254,8 +411,15 @@ const listPaymentsByCustomer = async (req, res) => {
   const payments = await Payment.find({ customer: req.params.customerId })
     .sort({ createdAt: -1 })
     .populate("customer", "name phone")
-    .populate("receivedBy", "name");
+    .populate("receivedBy", "name")
+    .populate("chequeStatusUpdatedBy", "name");
   return res.json(payments);
 };
 
-module.exports = { receivePayment, getPayment, listPayments, listPaymentsByCustomer };
+module.exports = {
+  receivePayment,
+  getPayment,
+  listPayments,
+  listPaymentsByCustomer,
+  updateChequeStatus
+};

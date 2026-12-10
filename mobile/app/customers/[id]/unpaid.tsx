@@ -10,7 +10,9 @@ import {
   View
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuthStore } from "../../../src/store/authStore";
+import { customersRepository } from "../../../src/database/repositories/customersRepository";
 import {
   AlertCircle,
   ArrowLeft,
@@ -29,15 +31,23 @@ import { BorderRadius, Colors, Spacing, Typography } from "../../../src/theme/co
 
 export default function CustomerUnpaidInvoicesScreen() {
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const user = useAuthStore((state) => state.user);
   const { id } = useLocalSearchParams<{ id: string }>();
   const { isTablet, contentMaxWidth } = useResponsive();
 
   const customerId = Array.isArray(id) ? id[0] : id;
 
-  // 1. Fetch Customer
-  const { data: customer } = useQuery<Customer>({
+  // 1. Fetch Customer (syncing latest outstandingBalance to SQLite cache)
+  const { data: customer, refetch: refetchCustomer } = useQuery<Customer>({
     queryKey: ["customer", customerId],
-    queryFn: () => fetchCustomerById(customerId!),
+    queryFn: async () => {
+      const remote = await fetchCustomerById(customerId!);
+      if (user?.id && remote) {
+        await customersRepository.upsertCustomers(user.id, [remote]);
+      }
+      return remote;
+    },
     enabled: !!customerId
   });
 
@@ -159,8 +169,10 @@ export default function CustomerUnpaidInvoicesScreen() {
           refreshControl={
             <RefreshControl
               refreshing={isRefetching}
-              onRefresh={() => {
-                refetch();
+              onRefresh={async () => {
+                await Promise.all([refetch(), refetchCustomer()]);
+                queryClient.invalidateQueries({ queryKey: ["customer-ledger", customerId] });
+                queryClient.invalidateQueries({ queryKey: ["customers"] });
               }}
               colors={[Colors.leaf]}
               tintColor={Colors.leaf}

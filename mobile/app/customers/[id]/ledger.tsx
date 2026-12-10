@@ -10,7 +10,7 @@ import {
   View
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   ArrowDownLeft,
@@ -31,6 +31,7 @@ import { BorderRadius, Colors, Spacing, Typography } from "../../../src/theme/co
 
 export default function CustomerLedgerScreen() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { isTablet, contentMaxWidth } = useResponsive();
 
@@ -145,7 +146,7 @@ export default function CustomerLedgerScreen() {
             <Text style={[styles.summaryValue, { color: Colors.clay }]}>
               {formatLKR(totals?.totalDebit || 0)}
             </Text>
-            <Text style={styles.summarySub}>Total Billed Sales</Text>
+            <Text style={styles.summarySub}>Invoices & Returned Cheques</Text>
           </View>
 
           {/* Total Credits (Payments/Collections) */}
@@ -169,10 +170,12 @@ export default function CustomerLedgerScreen() {
             <Text
               style={[
                 styles.summaryValue,
-                (totals?.closingBalance || 0) > 0 ? styles.textDanger : styles.textClean
+                (customer?.outstandingBalance ?? totals?.closingBalance ?? 0) > 0
+                  ? styles.textDanger
+                  : styles.textClean
               ]}
             >
-              {formatLKR(totals?.closingBalance || 0)}
+              {formatLKR(customer?.outstandingBalance ?? totals?.closingBalance ?? 0)}
             </Text>
             <Text style={styles.summarySub}>Current Net Receivables</Text>
           </View>
@@ -196,8 +199,11 @@ export default function CustomerLedgerScreen() {
           refreshControl={
             <RefreshControl
               refreshing={isRefetching}
-              onRefresh={() => {
-                refetch();
+              onRefresh={async () => {
+                await refetch();
+                queryClient.invalidateQueries({ queryKey: ["customer", customerId] });
+                queryClient.invalidateQueries({ queryKey: ["customer-unpaid-invoices", customerId] });
+                queryClient.invalidateQueries({ queryKey: ["customers"] });
               }}
               colors={[Colors.leaf]}
               tintColor={Colors.leaf}

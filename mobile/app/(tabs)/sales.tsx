@@ -182,6 +182,27 @@ export default function SalesScreen() {
 
   const pendingOrdersCount = orders.filter((o) => o.orderStatus === "pending_delivery").length;
 
+  // Exclude cancelled sales from active shift totals (both live and cached)
+  const activeSalesSummary = useMemo(() => {
+    let activeCount = 0;
+    let cancelledCount = 0;
+    let netSales = 0;
+    let collectedTotal = 0;
+
+    sales.forEach((s) => {
+      const isCancelled = s.status === "cancelled" || s.paymentStatus === "cancelled";
+      if (isCancelled) {
+        cancelledCount += 1;
+        return;
+      }
+      activeCount += 1;
+      netSales += Number(s.netTotal || 0);
+      collectedTotal += Math.max(0, Number(s.paidAmount || 0) - Number(s.balance || 0));
+    });
+
+    return { activeCount, cancelledCount, netSales, collectedTotal };
+  }, [sales]);
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={[styles.container, isTablet && { maxWidth: contentMaxWidth ?? 1000, alignSelf: "center", width: "100%" }]}>
@@ -266,7 +287,7 @@ export default function SalesScreen() {
           >
             <Receipt size={16} color={tabMode === "sales" ? Colors.leaf : Colors.textMuted} style={{ marginRight: 6 }} />
             <Text style={[styles.tabText, tabMode === "sales" && styles.tabTextActive]}>
-              Sales Invoices ({sales.length})
+              Sales Invoices ({activeSalesSummary.activeCount})
             </Text>
           </Pressable>
 
@@ -294,6 +315,34 @@ export default function SalesScreen() {
           style={{ marginBottom: Spacing.sm }}
         />
 
+        {/* Active Sales Totals Strip (excludes cancelled sales) */}
+        {tabMode === "sales" && sales.length > 0 && (
+          <View style={styles.salesSummaryStrip}>
+            <View style={styles.salesSummaryItem}>
+              <Text style={styles.salesSummaryLabel}>ACTIVE NET SALES</Text>
+              <Text style={styles.salesSummaryVal}>{formatLKR(activeSalesSummary.netSales)}</Text>
+            </View>
+            <View style={styles.salesSummaryDivider} />
+            <View style={styles.salesSummaryItem}>
+              <Text style={styles.salesSummaryLabel}>COLLECTED</Text>
+              <Text style={[styles.salesSummaryVal, { color: Colors.leafDark }]}>
+                {formatLKR(activeSalesSummary.collectedTotal)}
+              </Text>
+            </View>
+            {activeSalesSummary.cancelledCount > 0 && (
+              <>
+                <View style={styles.salesSummaryDivider} />
+                <View style={styles.salesSummaryItem}>
+                  <Text style={styles.salesSummaryLabel}>CANCELLED</Text>
+                  <Text style={[styles.salesSummaryVal, { color: Colors.danger }]}>
+                    {activeSalesSummary.cancelledCount}
+                  </Text>
+                </View>
+              </>
+            )}
+          </View>
+        )}
+
         {/* Sales List Tab */}
         {tabMode === "sales" && (
           isLoadingSales ? (
@@ -319,8 +368,10 @@ export default function SalesScreen() {
               contentContainerStyle={styles.listContent}
               refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={onRefresh} />}
               renderItem={({ item }) => {
-                const isPaid = item.paymentStatus === "paid";
-                const isCredit = item.paymentStatus === "credit";
+                const isCancelled =
+                  item.status === "cancelled" || item.paymentStatus === "cancelled";
+                const isPaid = !isCancelled && item.paymentStatus === "paid";
+                const isCredit = !isCancelled && item.paymentStatus === "credit";
                 const custName = typeof item.customer === "object" ? item.customer?.name : "Walk-in Customer";
 
                 return (
@@ -329,15 +380,34 @@ export default function SalesScreen() {
                     activeOpacity={0.8}
                     style={isTablet ? { flex: 1, marginHorizontal: Spacing.xs } : undefined}
                   >
-                    <Card style={styles.card}>
+                    <Card style={[styles.card, isCancelled && styles.cancelledCard]}>
                       <View style={styles.cardHeader}>
                         <View style={styles.invoiceRow}>
-                          <Receipt size={16} color={Colors.leaf} style={{ marginRight: 6 }} />
-                          <Text style={styles.invoiceNo}>{item.invoiceNo}</Text>
+                          <Receipt
+                            size={16}
+                            color={isCancelled ? Colors.danger : Colors.leaf}
+                            style={{ marginRight: 6 }}
+                          />
+                          <Text
+                            style={[
+                              styles.invoiceNo,
+                              isCancelled && { color: Colors.textMuted, textDecorationLine: "line-through" }
+                            ]}
+                          >
+                            {item.invoiceNo}
+                          </Text>
                         </View>
                         <Badge
-                          label={item.paymentStatus.toUpperCase()}
-                          variant={isPaid ? "success" : isCredit ? "danger" : "warning"}
+                          label={isCancelled ? "CANCELLED" : item.paymentStatus.toUpperCase()}
+                          variant={
+                            isCancelled
+                              ? "danger"
+                              : isPaid
+                              ? "success"
+                              : isCredit
+                              ? "danger"
+                              : "warning"
+                          }
                           size="sm"
                         />
                       </View>
@@ -350,11 +420,26 @@ export default function SalesScreen() {
                           <Text style={styles.timeText}>
                             {formatTime(item.createdAt)} • Method: {item.paymentMethod.toUpperCase()}
                           </Text>
+                          {isCancelled && item.cancellationReason ? (
+                            <Text style={styles.cancelledReasonText} numberOfLines={1}>
+                              Cancelled: {item.cancellationReason}
+                            </Text>
+                          ) : null}
                         </View>
 
                         <View style={{ alignItems: "flex-end" }}>
-                          <Text style={styles.netTotal}>{formatLKR(item.netTotal)}</Text>
-                          {item.dueAmount > 0 && (
+                          <Text
+                            style={[
+                              styles.netTotal,
+                              isCancelled && {
+                                color: Colors.textMuted,
+                                textDecorationLine: "line-through"
+                              }
+                            ]}
+                          >
+                            {formatLKR(item.netTotal)}
+                          </Text>
+                          {!isCancelled && item.dueAmount > 0 && (
                             <Text style={styles.dueText}>Due: {formatLKR(item.dueAmount)}</Text>
                           )}
                         </View>
@@ -797,6 +882,48 @@ const styles = StyleSheet.create({
     fontSize: Typography.xs,
     fontWeight: "700",
     color: Colors.ink
+  },
+  salesSummaryStrip: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.lg,
+    paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.sm,
+    marginBottom: Spacing.sm
+  },
+  salesSummaryItem: {
+    flex: 1,
+    alignItems: "center"
+  },
+  salesSummaryDivider: {
+    width: 1,
+    height: 26,
+    backgroundColor: Colors.slatewash
+  },
+  salesSummaryLabel: {
+    fontSize: 9,
+    fontWeight: "800",
+    color: Colors.textMuted,
+    letterSpacing: 0.4
+  },
+  salesSummaryVal: {
+    fontSize: Typography.xs,
+    fontWeight: "800",
+    color: Colors.ink,
+    marginTop: 2
+  },
+  cancelledCard: {
+    borderColor: "#fca5a5",
+    backgroundColor: "#fef2f2"
+  },
+  cancelledReasonText: {
+    fontSize: 10,
+    color: Colors.danger,
+    fontWeight: "600",
+    marginTop: 2
   },
   offlineDraftsBannerAction: {
     flexDirection: "row",

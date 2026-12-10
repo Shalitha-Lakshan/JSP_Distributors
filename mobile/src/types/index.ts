@@ -146,9 +146,10 @@ export interface LedgerEntry {
   description: string;
   debit: number;
   credit: number;
-  type: "sale" | "payment" | "return";
+  type: "sale" | "payment" | "return" | "cheque_return";
   paymentStatus?: string;
   paymentMethod?: string;
+  chequeStatus?: ChequeStatus;
   note?: string;
   balance: number;
 }
@@ -326,6 +327,9 @@ export interface Sale {
   paymentStatus: PaymentStatus;
   saleType: SaleType;
   status: "active" | "cancelled";
+  cancellationReason?: string;
+  cancelledBy?: string | User;
+  cancelledAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -388,6 +392,7 @@ export interface CreateSalePayload {
   paidAmount: number;
   paymentMethod: PaymentMethod;
   chequeBank?: string;
+  bankName?: string;
   chequeNo?: string;
   chequeDate?: string;
   customer?: string;
@@ -403,6 +408,11 @@ export interface CreateOrderPayload {
   returns?: ReturnItem[];
   discount?: number;
   discountPercent?: number;
+  paymentMethod?: PaymentMethod;
+  chequeBank?: string;
+  bankName?: string;
+  chequeNo?: string;
+  chequeDate?: string;
   idempotencyKey?: string;
 }
 
@@ -419,6 +429,7 @@ export interface DeliverOrderPayload {
   paidAmount: number;
   paymentMethod: PaymentMethod;
   chequeBank?: string;
+  bankName?: string;
   chequeNo?: string;
   chequeDate?: string;
 }
@@ -458,6 +469,9 @@ export interface Payment {
   bankName?: string;
   chequeDate?: string;
   chequeStatus?: ChequeStatus;
+  chequeBounceReason?: string;
+  chequeStatusUpdatedBy?: User | { _id: string; name: string } | string;
+  chequeStatusUpdatedAt?: string;
   receivedBy: User | { _id: string; name: string };
   note?: string;
   allocations: PaymentAllocation[];

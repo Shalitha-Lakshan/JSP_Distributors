@@ -3,6 +3,7 @@ const {
   startTrip,
   getActiveTrip,
   submitAudit,
+  forceEndTrip,
   approveTrip,
   listTrips,
   getTripDetails,
@@ -22,6 +23,7 @@ router.post("/active/expenses", requireAuth, addExpense);
 router.delete("/active/expenses/:index", requireAuth, deleteExpense);
 router.get("/", requireAuth, listTrips);
 router.get("/:id", requireAuth, getTripDetails);
+router.post("/:id/force-end", requireAuth, requireRole(["admin", "manager"]), forceEndTrip);
 router.post("/:id/approve", requireAuth, requireRole(["manager", "admin"]), approveTrip);
 
 module.exports = router;

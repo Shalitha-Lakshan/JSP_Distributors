@@ -75,6 +75,9 @@ const saleSchema = new mongoose.Schema(
     },
     saleType: { type: String, enum: ["walk-in", "credit"], default: "walk-in" },
     status: { type: String, enum: ["active", "cancelled"], default: "active" },
+    cancellationReason: { type: String, trim: true },
+    cancelledBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    cancelledAt: { type: Date },
     tripId: { type: mongoose.Schema.Types.ObjectId, ref: "TripSession" }
   },
   { timestamps: true }

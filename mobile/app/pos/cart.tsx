@@ -42,14 +42,19 @@ import { CustomerSelectorModal } from "../../src/components/pos/CustomerSelector
 import { PaymentMethodPicker } from "../../src/components/pos/PaymentMethodPicker";
 import { InvoiceReceiptModal } from "../../src/components/pos/InvoiceReceiptModal";
 import { MarketReturnModal } from "../../src/components/pos/MarketReturnModal";
+import { ChequeDetailsForm } from "../../src/components/payments/ChequeDetailsForm";
 import { Badge } from "../../src/components/common/Badge";
 import { Button } from "../../src/components/common/Button";
 import { useResponsive } from "../../src/hooks/useResponsive";
 import { BorderRadius, Colors, Spacing, Typography } from "../../src/theme/colors";
 import { assertOnline } from "../../src/utils/networkGuard";
+import { validateChequeDetails } from "../../src/utils/validation";
+import { parseCreditLimitError } from "../../src/utils/creditLimitError";
 import { useAuthStore } from "../../src/store/authStore";
 import { useNetworkStatus } from "../../src/hooks/useNetworkStatus";
 import { offlineOrderService } from "../../src/services/offlineOrderService";
+
+const getTodayDateString = () => new Date().toISOString().split("T")[0];
 
 const formatLKR = (val?: number) =>
   `Rs. ${Number(val || 0).toLocaleString("en-LK", {
@@ -142,6 +147,50 @@ export default function CartScreen() {
   const [marketReturnModalVisible, setMarketReturnModalVisible] = useState(false);
   const [editingReturnIndex, setEditingReturnIndex] = useState<number | null>(null);
   const [editingReturnItem, setEditingReturnItem] = useState<ReturnItem | null>(null);
+
+  // Cheque Details State
+  const [chequeNo, setChequeNo] = useState("");
+  const [bankName, setBankName] = useState("");
+  const [chequeDate, setChequeDate] = useState(getTodayDateString());
+  const [chequeNoError, setChequeNoError] = useState<string | null>(null);
+  const [bankNameError, setBankNameError] = useState<string | null>(null);
+  const [chequeDateError, setChequeDateError] = useState<string | null>(null);
+
+  const resetChequeDetails = () => {
+    setChequeNo("");
+    setBankName("");
+    setChequeDate(getTodayDateString());
+    setChequeNoError(null);
+    setBankNameError(null);
+    setChequeDateError(null);
+  };
+
+  const renderChequeDetailsSection = () => {
+    if (paymentMethod !== "cheque") return null;
+    return (
+      <ChequeDetailsForm
+        chequeNo={chequeNo}
+        onChangeChequeNo={(val) => {
+          setChequeNo(val);
+          if (chequeNoError) setChequeNoError(null);
+        }}
+        bankName={bankName}
+        onChangeBankName={(val) => {
+          setBankName(val);
+          if (bankNameError) setBankNameError(null);
+        }}
+        chequeDate={chequeDate}
+        onChangeChequeDate={(val) => {
+          setChequeDate(val);
+          if (chequeDateError) setChequeDateError(null);
+        }}
+        chequeNoError={chequeNoError}
+        bankNameError={bankNameError}
+        chequeDateError={chequeDateError}
+        disabled={isSubmitting}
+      />
+    );
+  };
 
   const handleAddProducts = () => {
     router.push({ pathname: "/(tabs)/products", params: { from: "cart" } } as any);
@@ -297,14 +346,18 @@ export default function CartScreen() {
 
   const isSaleMode = transactionMode === "sale";
   const hasCustomer = !!selectedCustomer;
+  const customerCreditLimit = hasCustomer ? Number(selectedCustomer.creditLimit || 0) : 0;
   const availableCredit = hasCustomer
-    ? Math.max(0, (selectedCustomer.creditLimit || 0) - (selectedCustomer.outstandingBalance || 0))
+    ? Math.max(0, customerCreditLimit - (selectedCustomer.outstandingBalance || 0))
     : 0;
-  const isCreditOverLimit = hasCustomer && paymentMethod === "credit" && dueAmount > availableCredit;
+  const projectedCreditDue = isSaleMode ? dueAmount : netTotal;
+  const isCreditOverLimit =
+    hasCustomer && customerCreditLimit > 0 && projectedCreditDue > availableCredit;
 
   // Sale Mutation
   const saleMutation = useMutation({
     mutationFn: async () => {
+      const isCheque = paymentMethod === "cheque";
       return await createSale({
         items: items.map((i) => ({
           productId: i.productId,
@@ -326,6 +379,14 @@ export default function CartScreen() {
         discountPercent: Number(discountPercentStr || 0),
         paidAmount: Number(paidInputStr || 0),
         paymentMethod: paymentMethod,
+        ...(isCheque
+          ? {
+              chequeNo: chequeNo.trim(),
+              chequeBank: bankName.trim(),
+              bankName: bankName.trim(),
+              chequeDate: chequeDate.trim()
+            }
+          : {}),
         customer: selectedCustomer?._id,
         saleType: selectedCustomer && dueAmount > 0 ? "credit" : "walk-in"
       });
@@ -334,17 +395,31 @@ export default function CartScreen() {
       setIsSubmitting(false);
       setConfirmedSale(sale);
       clearCart();
+      resetChequeDetails();
       queryClient.invalidateQueries({ queryKey: ["sales-history"] });
       queryClient.invalidateQueries({ queryKey: ["daily-closing"] });
       queryClient.invalidateQueries({ queryKey: ["products"] });
+      queryClient.invalidateQueries({ queryKey: ["customers"] });
+      if (selectedCustomer?._id) {
+        queryClient.invalidateQueries({ queryKey: ["customer", selectedCustomer._id] });
+        queryClient.invalidateQueries({ queryKey: ["customer-ledger", selectedCustomer._id] });
+        queryClient.invalidateQueries({ queryKey: ["customer-unpaid-invoices", selectedCustomer._id] });
+      }
       queryClient.invalidateQueries({ queryKey: ["active-trip"] });
       queryClient.invalidateQueries({ queryKey: ["active-trip-returns"] });
     },
     onError: (err: any) => {
       setIsSubmitting(false);
       queryClient.invalidateQueries({ queryKey: ["products"] });
+      const creditErr = parseCreditLimitError(err);
       const isTimeout = err?.message?.includes("timed out") || err?.message?.includes("timeout");
-      if (isTimeout) {
+      if (creditErr.isCreditLimitError) {
+        queryClient.invalidateQueries({ queryKey: ["customers"] });
+        if (selectedCustomer?._id) {
+          queryClient.invalidateQueries({ queryKey: ["customer", selectedCustomer._id] });
+        }
+        Alert.alert("Credit Limit Exceeded", creditErr.alertMessage, [{ text: "OK" }]);
+      } else if (isTimeout) {
         Alert.alert(
           "Request Timed Out",
           "The server took too long to respond. The sale may or may not have been created. Check Sales History before retrying to prevent duplicate invoices.",
@@ -368,6 +443,7 @@ export default function CartScreen() {
   // Order Booking Mutation
   const orderMutation = useMutation({
     mutationFn: async () => {
+      const includeCheque = paymentMethod === "cheque" && Boolean(chequeNo.trim() || bankName.trim());
       return await createOrder({
         customer: selectedCustomer?._id || null,
         items: items.map((i) => ({
@@ -385,7 +461,16 @@ export default function CartScreen() {
           reason: r.reason
         })),
         discount: discountAmount,
-        discountPercent: Number(discountPercentStr || 0)
+        discountPercent: Number(discountPercentStr || 0),
+        ...(includeCheque
+          ? {
+              paymentMethod: "cheque",
+              chequeNo: chequeNo.trim(),
+              chequeBank: bankName.trim(),
+              bankName: bankName.trim(),
+              chequeDate: chequeDate.trim()
+            }
+          : {})
       });
     },
     onSuccess: (order) => {
@@ -425,6 +510,7 @@ export default function CartScreen() {
       setIsSubmitting(false);
       setConfirmedOrder({ ...order, items: enrichedItems });
       clearCart();
+      resetChequeDetails();
       queryClient.invalidateQueries({ queryKey: ["orders"] });
       queryClient.invalidateQueries({ queryKey: ["products"] });
       queryClient.invalidateQueries({ queryKey: ["active-trip"] });
@@ -433,7 +519,14 @@ export default function CartScreen() {
     onError: (err: any) => {
       setIsSubmitting(false);
       queryClient.invalidateQueries({ queryKey: ["products"] });
-      if (err?.status === 409 || err?.message?.includes("Insufficient stock") || err?.message?.includes("Stock conflict")) {
+      const creditErr = parseCreditLimitError(err);
+      if (creditErr.isCreditLimitError) {
+        queryClient.invalidateQueries({ queryKey: ["customers"] });
+        if (selectedCustomer?._id) {
+          queryClient.invalidateQueries({ queryKey: ["customer", selectedCustomer._id] });
+        }
+        Alert.alert("Credit Limit Exceeded", creditErr.alertMessage, [{ text: "OK" }]);
+      } else if (err?.status === 409 || err?.message?.includes("Insufficient stock") || err?.message?.includes("Stock conflict")) {
         Alert.alert(
           "Stock Conflict (409)",
           err?.message || "Available warehouse stock has changed. Catalogue updated.",
@@ -580,14 +673,35 @@ export default function CartScreen() {
         return;
       }
 
+      if (paymentMethod === "cheque") {
+        const chequeValidation = validateChequeDetails(chequeNo, bankName, chequeDate);
+        setChequeNoError(chequeValidation.chequeNoError);
+        setBankNameError(chequeValidation.bankNameError);
+        setChequeDateError(chequeValidation.chequeDateError);
+        if (!chequeValidation.isValid) {
+          Alert.alert(
+            "Cheque Details Required",
+            chequeValidation.chequeNoError ||
+              chequeValidation.bankNameError ||
+              chequeValidation.chequeDateError ||
+              "Please complete all required cheque fields."
+          );
+          return;
+        }
+      }
+
       if (isCreditOverLimit) {
         Alert.alert(
           "Credit Limit Exceeded",
-          `Customer available credit is ${formatLKR(availableCredit)}, but this sale has a due balance of ${formatLKR(dueAmount)}. Do you still want to request authorization?`,
+          `Customer credit limit is ${formatLKR(customerCreditLimit)} with available credit of ${formatLKR(
+            availableCredit
+          )}, but this sale has a due balance of ${formatLKR(
+            dueAmount
+          )}.\n\nThe server will enforce this limit unless more payment is collected upfront.`,
           [
             { text: "Cancel", style: "cancel" },
             {
-              text: "Proceed Anyway",
+              text: "Try Anyway",
               style: "destructive",
               onPress: () => {
                 setIsSubmitting(true);
@@ -616,6 +730,46 @@ export default function CartScreen() {
         ]
       );
     } else {
+      if (paymentMethod === "cheque") {
+        const chequeValidation = validateChequeDetails(chequeNo, bankName, chequeDate);
+        setChequeNoError(chequeValidation.chequeNoError);
+        setBankNameError(chequeValidation.bankNameError);
+        setChequeDateError(chequeValidation.chequeDateError);
+        if (!chequeValidation.isValid) {
+          Alert.alert(
+            "Cheque Details Required",
+            chequeValidation.chequeNoError ||
+              chequeValidation.bankNameError ||
+              chequeValidation.chequeDateError ||
+              "Please complete all required cheque fields."
+          );
+          return;
+        }
+      }
+
+      if (isCreditOverLimit) {
+        Alert.alert(
+          "Credit Limit Warning",
+          `Customer credit limit is ${formatLKR(customerCreditLimit)} with available credit of ${formatLKR(
+            availableCredit
+          )}, but this order totals ${formatLKR(
+            netTotal
+          )}.\n\nThe server will reject orders exceeding the customer's credit limit.`,
+          [
+            { text: "Cancel", style: "cancel" },
+            {
+              text: "Try Anyway",
+              style: "destructive",
+              onPress: () => {
+                setIsSubmitting(true);
+                orderMutation.mutate();
+              }
+            }
+          ]
+        );
+        return;
+      }
+
       // Order Booking Confirmation
       Alert.alert(
         "Confirm Order Booking",
@@ -864,7 +1018,7 @@ export default function CartScreen() {
                         if (m === "credit") {
                           setPaidInputStr("0");
                           setPaidAmount(0);
-                        } else if (m === "cash") {
+                        } else if (m === "cash" || m === "cheque") {
                           setPaidInputStr(String(netTotal));
                           setPaidAmount(netTotal);
                         }
@@ -872,6 +1026,9 @@ export default function CartScreen() {
                       allowCredit={hasCustomer}
                       style={{ marginBottom: Spacing.md }}
                     />
+
+                    {/* Cheque Details Form when Cheque selected */}
+                    {renderChequeDetailsSection()}
 
                     {/* Amount Paid Input */}
                     <View style={styles.calculationCard}>
@@ -1048,6 +1205,17 @@ export default function CartScreen() {
                     <Text style={styles.orderNoticeText}>
                       Booking this order will reserve warehouse inventory under trip shift without issuing an invoice. Delivery & payment collection will be finalized when delivered.
                     </Text>
+
+                    {!isOfflineMode && renderChequeDetailsSection()}
+
+                    {isCreditOverLimit && (
+                      <View style={[styles.limitAlert, { marginTop: Spacing.sm, marginBottom: 0 }]}>
+                        <AlertCircle size={16} color={Colors.danger} style={{ marginRight: 6 }} />
+                        <Text style={styles.limitAlertText}>
+                          Warning: Order value ({formatLKR(netTotal)}) exceeds customer&apos;s available credit ({formatLKR(availableCredit)} of {formatLKR(customerCreditLimit)} limit).
+                        </Text>
+                      </View>
+                    )}
                   </View>
                 )}
 
@@ -1204,7 +1372,7 @@ export default function CartScreen() {
                     if (m === "credit") {
                       setPaidInputStr("0");
                       setPaidAmount(0);
-                    } else if (m === "cash") {
+                    } else if (m === "cash" || m === "cheque") {
                       setPaidInputStr(String(netTotal));
                       setPaidAmount(netTotal);
                     }
@@ -1212,6 +1380,9 @@ export default function CartScreen() {
                   allowCredit={hasCustomer}
                   style={{ marginBottom: Spacing.md }}
                 />
+
+                {/* Cheque Details Form when Cheque selected */}
+                {renderChequeDetailsSection()}
 
                 {/* Amount Paid Input */}
                 <View style={styles.calculationCard}>
@@ -1388,6 +1559,17 @@ export default function CartScreen() {
                 <Text style={styles.orderNoticeText}>
                   Booking this order will reserve warehouse inventory under trip shift without issuing an invoice. Delivery & payment collection will be finalized when delivered.
                 </Text>
+
+                {!isOfflineMode && renderChequeDetailsSection()}
+
+                {isCreditOverLimit && (
+                  <View style={[styles.limitAlert, { marginTop: Spacing.sm, marginBottom: 0 }]}>
+                    <AlertCircle size={16} color={Colors.danger} style={{ marginRight: 6 }} />
+                    <Text style={styles.limitAlertText}>
+                      Warning: Order value ({formatLKR(netTotal)}) exceeds customer&apos;s available credit ({formatLKR(availableCredit)} of {formatLKR(customerCreditLimit)} limit).
+                    </Text>
+                  </View>
+                )}
               </View>
             )}
           </ScrollView>

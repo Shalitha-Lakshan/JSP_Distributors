@@ -8,7 +8,7 @@
  * - Offline Van Order drafts store stable idempotency keys for reliable replay.
  */
 
-export const CURRENT_SCHEMA_VERSION = 6;
+export const CURRENT_SCHEMA_VERSION = 7;
 
 export const CREATE_TABLES_SQL = `
   PRAGMA journal_mode = WAL;
@@ -83,6 +83,8 @@ export const CREATE_TABLES_SQL = `
     paymentStatus TEXT NOT NULL,
     paymentMethod TEXT,
     saleType TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    cancellationReason TEXT,
     itemsCount INTEGER NOT NULL,
     lastSyncedAt TEXT NOT NULL,
     PRIMARY KEY (id, userId)

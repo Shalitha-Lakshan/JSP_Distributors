@@ -26,3 +26,41 @@ export function validateSriLankanPhone(phone?: string): { isValid: boolean; erro
   return { isValid: true };
 }
 
+export interface ChequeValidationResult {
+  isValid: boolean;
+  chequeNoError: string | null;
+  bankNameError: string | null;
+  chequeDateError: string | null;
+}
+
+/**
+ * Validates required cheque fields matching payments/collect.tsx rules.
+ */
+export function validateChequeDetails(
+  chequeNo: string,
+  bankName: string,
+  chequeDate: string
+): ChequeValidationResult {
+  const cleanNo = (chequeNo || "").trim();
+  const cleanBank = (bankName || "").trim();
+  const cleanDate = (chequeDate || "").trim();
+
+  const chequeNoError = !cleanNo ? "Cheque number is required." : null;
+  const bankNameError = !cleanBank ? "Bank name is required." : null;
+
+  let chequeDateError: string | null = null;
+  if (!cleanDate) {
+    chequeDateError = "Cheque date is required (YYYY-MM-DD).";
+  } else if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate) || isNaN(Date.parse(cleanDate))) {
+    chequeDateError = "Enter a valid date in YYYY-MM-DD format.";
+  }
+
+  return {
+    isValid: !chequeNoError && !bankNameError && !chequeDateError,
+    chequeNoError,
+    bankNameError,
+    chequeDateError
+  };
+}
+
+

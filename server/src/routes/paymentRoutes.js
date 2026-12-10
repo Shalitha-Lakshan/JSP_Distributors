@@ -3,15 +3,22 @@ const {
   receivePayment,
   getPayment,
   listPayments,
-  listPaymentsByCustomer
+  listPaymentsByCustomer,
+  updateChequeStatus
 } = require("../controllers/paymentController");
-const { requireAuth } = require("../middleware/auth");
+const { requireAuth, requireRole } = require("../middleware/auth");
 
 const router = express.Router();
 
 router.post("/receive", requireAuth, receivePayment);
 router.get("/", requireAuth, listPayments);
 router.get("/customer/:customerId", requireAuth, listPaymentsByCustomer);
+router.patch(
+  "/:id/cheque-status",
+  requireAuth,
+  requireRole(["admin", "manager"]),
+  updateChequeStatus
+);
 router.get("/:id", requireAuth, getPayment);
 
 module.exports = router;
