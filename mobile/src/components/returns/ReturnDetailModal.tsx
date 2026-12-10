@@ -71,9 +71,10 @@ export const ReturnDetailModal: React.FC<ReturnDetailModalProps> = ({
 
   const productObj: any = targetItem.productId || {};
   const supplierName =
-    productObj.supplier || targetItem.itemCode?.startsWith("TP") || targetItem.itemCode?.startsWith("CP")
+    productObj.supplier ||
+    (targetItem.itemCode?.startsWith("TP") || targetItem.itemCode?.startsWith("CP")
       ? "Ruhunu Foods"
-      : productObj.supplier || "Gajamuthu Foods";
+      : "Gajamuthu Foods");
 
   const customerName = (returnRecord.customer as any)?.name || "Registered Customer";
   const customerCode = (returnRecord.customer as any)?.code || "CUST";

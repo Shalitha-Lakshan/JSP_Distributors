@@ -1,9 +1,7 @@
-import React, { useMemo, useState, useCallback } from "react";
+import React, { useMemo, useState, useCallback, useEffect } from "react";
 import {
   ActivityIndicator,
   Alert,
-  FlatList,
-  Platform,
   RefreshControl,
   SafeAreaView,
   ScrollView,
@@ -17,25 +15,18 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertCircle,
-  Building2,
-  Calendar,
-  Clock,
   Coins,
-  History,
   Package,
   Plus,
   RotateCcw,
   Search,
-  Truck,
-  User,
-  CheckCircle2
+  Truck
 } from "lucide-react-native";
 import { returnsApi } from "../../src/api/returns";
 import { useTripStore } from "../../src/store/tripStore";
 import {
   CustomerReturn,
   CustomerReturnItem,
-  ReturnCondition,
   ActiveTripReturnsResponse
 } from "../../src/types";
 import { Card } from "../../src/components/common/Card";
@@ -43,7 +34,7 @@ import { Badge } from "../../src/components/common/Badge";
 import { Button } from "../../src/components/common/Button";
 import { ReturnDetailModal } from "../../src/components/returns/ReturnDetailModal";
 import { useResponsive } from "../../src/hooks/useResponsive";
-import { BorderRadius, Colors, Spacing, Typography, useAppTheme } from "../../src/theme/colors";
+import { BorderRadius, Spacing, Typography, useAppTheme } from "../../src/theme/colors";
 
 const formatCurrency = (val?: number) =>
   `Rs. ${Number(val || 0).toLocaleString("en-LK", {
@@ -51,22 +42,11 @@ const formatCurrency = (val?: number) =>
     maximumFractionDigits: 2
   })}`;
 
-const formatDateTime = (dateStr?: string) => {
-  if (!dateStr) return "-";
-  return new Date(dateStr).toLocaleDateString("en-LK", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit"
-  });
-};
-
 const getErrorMessage = (err: any) => {
   if (!err) return "Failed to retrieve trip returns from the server.";
-  const status = err.response?.status;
+  const status = err?.status ?? err?.response?.status ?? err?.originalError?.response?.status;
   if (status === 404) {
-    return "Returns service endpoint returned HTTP 404 (Route not found). The remote server may be missing the deployed returns module.";
+    return "Returns service endpoint returned HTTP 404 (Route not found). Please check that the server has the returns module deployed.";
   }
   if (status === 403) {
     return "Access denied (HTTP 403). Sales Representatives can only access returns from their currently active trip.";
@@ -74,24 +54,36 @@ const getErrorMessage = (err: any) => {
   if (status === 401) {
     return "Session expired (HTTP 401). Please log in again.";
   }
-  return err.response?.data?.message || err.message || "Network error or server unavailable. Please try again.";
+  return (
+    err?.data?.message ||
+    err?.response?.data?.message ||
+    err?.message ||
+    "Network error or server unavailable. Please try again."
+  );
 };
+
+type SourceFilter = "all" | "direct" | "booking" | "delivery";
 
 export default function TripReturnsScreen() {
   const router = useRouter();
   const { theme, isDark } = useAppTheme();
   const { isTablet, contentMaxWidth } = useResponsive();
-  const { fetchActiveTrip } = useTripStore();
+  const {
+    activeTrip,
+    isLoading: isTripLoading,
+    fetchActiveTrip
+  } = useTripStore();
 
-  // Search filter
+  // Filters
   const [searchQuery, setSearchQuery] = useState("");
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
 
   // Return Detail Modal state
   const [selectedReturn, setSelectedReturn] = useState<CustomerReturn | null>(null);
   const [selectedItemCode, setSelectedItemCode] = useState<string | undefined>(undefined);
   const [detailModalVisible, setDetailModalVisible] = useState(false);
 
-  // Authoritative Single Source of Truth Query: Both list and KPIs
+  // Authoritative Single Source of Truth Query scoped to the rep's active trip
   const {
     data: activeTripData,
     isLoading: isLoadingReturns,
@@ -100,35 +92,73 @@ export default function TripReturnsScreen() {
     error: returnsError,
     refetch: refetchReturns
   } = useQuery<ActiveTripReturnsResponse>({
-    queryKey: ["active-trip-returns"],
+    queryKey: ["active-trip-returns", activeTrip?._id ?? "none"],
     queryFn: returnsApi.getActiveTripReturns,
-    staleTime: 15 * 1000
+    enabled: Boolean(activeTrip?._id),
+    staleTime: 10 * 1000
   });
 
-  const hasActiveTrip = Boolean(activeTripData?.hasActiveTrip);
-  const tripInfo = activeTripData?.trip;
-  const tripReturns = activeTripData?.returns || [];
-  const totalUnits = activeTripData?.summary?.collectedUnits ?? 0;
-  const totalValue = activeTripData?.summary?.totalReturnValue ?? 0;
+  // Sync local tripStore if backend confirms the trip is no longer active (e.g. force-ended)
+  useEffect(() => {
+    if (activeTrip?._id && activeTripData && activeTripData.hasActiveTrip === false) {
+      fetchActiveTrip();
+    }
+  }, [activeTrip?._id, activeTripData, fetchActiveTrip]);
+
+  const hasActiveTrip =
+    Boolean(activeTrip?._id) && activeTripData?.hasActiveTrip !== false;
+
+  const tripInfo = activeTripData?.trip || (activeTrip
+    ? { id: activeTrip._id, tripNo: activeTrip.tripNo, route: activeTrip.route }
+    : null);
+
+  const tripReturns = hasActiveTrip ? activeTripData?.returns || [] : [];
+  const totalUnits = hasActiveTrip ? activeTripData?.summary?.collectedUnits ?? 0 : 0;
+  const totalValue = hasActiveTrip ? activeTripData?.summary?.totalReturnValue ?? 0 : 0;
+  const conditionBreakdown = hasActiveTrip
+    ? activeTripData?.summary?.conditionBreakdown || { resellable: 0, damaged: 0, expired: 0 }
+    : { resellable: 0, damaged: 0, expired: 0 };
 
   const onRefresh = async () => {
-    await Promise.all([fetchActiveTrip(), refetchReturns()]);
+    const trip = await fetchActiveTrip();
+    if (trip?._id) {
+      await refetchReturns();
+    }
   };
 
-  // Proactively refetch fresh trip returns whenever this tab is focused
+  // Proactively sync active trip and refetch returns whenever this tab is focused
   useFocusEffect(
     useCallback(() => {
-      refetchReturns();
-    }, [refetchReturns])
+      let isActive = true;
+      (async () => {
+        const trip = await fetchActiveTrip();
+        if (isActive && trip?._id) {
+          refetchReturns();
+        }
+      })();
+      return () => {
+        isActive = false;
+      };
+    }, [fetchActiveTrip, refetchReturns])
   );
 
-  // Filtered returns based on search query
+  // Filtered returns based on source filter and search query
   const filteredReturns = useMemo(() => {
     if (!tripReturns || tripReturns.length === 0) return [];
-    if (!searchQuery.trim()) return tripReturns;
 
-    const q = searchQuery.toLowerCase().trim();
     return tripReturns.filter((r) => {
+      const effectiveSource =
+        r.returnSource ||
+        r.source ||
+        (r.orderId && !r.saleId ? "booking" : r.orderId || r.orderNo || r.saleId ? "delivery" : "direct");
+
+      if (sourceFilter !== "all" && effectiveSource !== sourceFilter) {
+        return false;
+      }
+
+      if (!searchQuery.trim()) return true;
+
+      const q = searchQuery.toLowerCase().trim();
       const invMatch = r.invoiceNo?.toLowerCase().includes(q);
       const ordNo = r.orderNo || (r.orderId as any)?.orderNo || "";
       const ordMatch = ordNo.toLowerCase().includes(q);
@@ -138,16 +168,15 @@ export default function TripReturnsScreen() {
       const itemMatch = (r.items || []).some(
         (it) => it.itemCode?.toLowerCase().includes(q) || it.itemName?.toLowerCase().includes(q)
       );
-      const isBooking = r.returnSource === "booking" || r.source === "booking";
-      const isDelivery = r.returnSource === "delivery" || r.source === "delivery" || (!r.returnSource && (!!r.orderId || !!r.orderNo));
-      const sourceMatch = isBooking
-        ? "booking return".includes(q) || "booking".includes(q)
-        : isDelivery
-        ? "delivery return".includes(q) || "delivery".includes(q)
-        : "direct return".includes(q) || "direct".includes(q);
+      const sourceMatch =
+        effectiveSource === "booking"
+          ? "booking return".includes(q)
+          : effectiveSource === "delivery"
+          ? "delivery return".includes(q)
+          : "direct return".includes(q);
       return invMatch || ordMatch || custMatch || itemMatch || sourceMatch;
     });
-  }, [tripReturns, searchQuery]);
+  }, [tripReturns, searchQuery, sourceFilter]);
 
   const handleOpenDetail = (ret: CustomerReturn, itemCode?: string) => {
     setSelectedReturn(ret);
@@ -159,10 +188,10 @@ export default function TripReturnsScreen() {
     if (!hasActiveTrip) {
       Alert.alert(
         "Active Trip Required",
-        "An active route trip session is required to record customer returns. Please start a trip from the Home dashboard.",
+        "An active route trip session is required to record customer returns. Please start a trip first.",
         [
           { text: "Cancel", style: "cancel" },
-          { text: "Go to Home", onPress: () => router.push("/" as any) }
+          { text: "Start Trip", onPress: () => router.push("/trips/start" as any) }
         ]
       );
       return;
@@ -184,6 +213,25 @@ export default function TripReturnsScreen() {
     }
   };
 
+  // Warehouse Inspection / Dispatch Status Badge Renderer
+  const renderItemStatusBadge = (item: CustomerReturnItem, parentReturn: CustomerReturn) => {
+    const isDispatched = item.status === "dispatched" || parentReturn.status === "dispatched";
+    if (isDispatched) {
+      return <Badge label="Dispatched" variant="info" size="sm" />;
+    }
+    const inspStatus = item.inspectionStatus || parentReturn.inspectionStatus || "pending_inspection";
+    switch (inspStatus) {
+      case "approved":
+        return <Badge label="Approved" variant="success" size="sm" />;
+      case "partially_approved":
+        return <Badge label="Partially Approved" variant="warning" size="sm" />;
+      case "rejected":
+        return <Badge label="Rejected" variant="danger" size="sm" />;
+      default:
+        return <Badge label="Pending Inspection" variant="warning" size="sm" />;
+    }
+  };
+
   // Handover Badge Renderer
   const renderHandoverBadge = (status?: string) => {
     switch (status) {
@@ -201,7 +249,7 @@ export default function TripReturnsScreen() {
     if (source === "booking") {
       return <Badge label="Booking Return" variant="info" size="sm" />;
     }
-    if (source === "delivery" || orderNo) {
+    if (source === "delivery" || (!source && orderNo)) {
       return <Badge label="Delivery Return" variant="success" size="sm" />;
     }
     return <Badge label="Direct Return" variant="neutral" size="sm" />;
@@ -221,14 +269,17 @@ export default function TripReturnsScreen() {
 
           {/* Primary Action Button: + Add Return */}
           <TouchableOpacity
-            style={[styles.addReturnButton, { backgroundColor: theme.primary }]}
+            style={[
+              styles.addReturnButton,
+              { backgroundColor: hasActiveTrip ? theme.primary : theme.textMuted }
+            ]}
             onPress={handleAddReturn}
             activeOpacity={0.85}
             accessibilityRole="button"
             accessibilityLabel="Add Return"
           >
             <Plus size={16} color="#ffffff" style={{ marginRight: 4 }} />
-            <Text style={styles.addReturnButtonText}>+ Add Return</Text>
+            <Text style={styles.addReturnButtonText}>Add Return</Text>
           </TouchableOpacity>
         </View>
 
@@ -264,7 +315,13 @@ export default function TripReturnsScreen() {
           styles.scrollContent,
           isTablet && { maxWidth: contentMaxWidth ?? 960, alignSelf: "center", width: "100%" }
         ]}
-        refreshControl={<RefreshControl refreshing={isLoadingReturns && isRefetchingReturns} onRefresh={onRefresh} />}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefetchingReturns}
+            onRefresh={onRefresh}
+            colors={[theme.primary]}
+          />
+        }
       >
         {/* 2. Two KPI Cards (Derived from Authoritative Trip Returns Data) */}
         <View style={styles.kpiGrid}>
@@ -278,7 +335,7 @@ export default function TripReturnsScreen() {
               {totalUnits}
             </Text>
             <Text style={[styles.kpiSub, { color: theme.textMuted }]}>
-              {hasActiveTrip ? "Physically in van storage" : "Start a trip to collect"}
+              {hasActiveTrip ? "Physically collected on trip" : "Start a trip to collect"}
             </Text>
           </Card>
 
@@ -297,45 +354,109 @@ export default function TripReturnsScreen() {
           </Card>
         </View>
 
-        {/* 3. Search Bar */}
-        {hasActiveTrip && (
-          <View style={[styles.searchBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <Search size={16} color={theme.textMuted} style={{ marginRight: 8 }} />
-            <TextInput
-              style={[styles.searchInput, { color: theme.textPrimary }]}
-              placeholder="Search returns by product, item code, or customer..."
-              placeholderTextColor={theme.textMuted}
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              returnKeyType="search"
-            />
-            {searchQuery.length > 0 && (
-              <TouchableOpacity onPress={() => setSearchQuery("")} style={{ padding: 4 }}>
-                <Text style={{ fontSize: Typography.xs, color: theme.textMuted, fontWeight: "700" }}>Clear</Text>
-              </TouchableOpacity>
-            )}
+        {/* Condition Breakdown Strip (Active Trip Only) */}
+        {hasActiveTrip && totalUnits > 0 && (
+          <View style={[styles.breakdownStrip, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <View style={styles.breakdownItem}>
+              <Badge label={`Resellable: ${conditionBreakdown.resellable}`} variant="leaf" size="sm" />
+            </View>
+            <View style={styles.breakdownItem}>
+              <Badge label={`Damaged: ${conditionBreakdown.damaged}`} variant="warning" size="sm" />
+            </View>
+            <View style={styles.breakdownItem}>
+              <Badge label={`Expired: ${conditionBreakdown.expired}`} variant="danger" size="sm" />
+            </View>
           </View>
         )}
 
+        {/* 3. Search Bar & Source Filter (Active Trip Only) */}
+        {hasActiveTrip && (
+          <>
+            <View style={[styles.searchBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <Search size={16} color={theme.textMuted} style={{ marginRight: 8 }} />
+              <TextInput
+                style={[styles.searchInput, { color: theme.textPrimary }]}
+                placeholder="Search returns by product, invoice, order, or customer..."
+                placeholderTextColor={theme.textMuted}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                returnKeyType="search"
+              />
+              {searchQuery.length > 0 && (
+                <TouchableOpacity onPress={() => setSearchQuery("")} style={{ padding: 4 }}>
+                  <Text style={{ fontSize: Typography.xs, color: theme.textMuted, fontWeight: "700" }}>Clear</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            <View style={styles.sourceFilterRow}>
+              {(
+                [
+                  { key: "all", label: "All Sources" },
+                  { key: "direct", label: "Direct" },
+                  { key: "booking", label: "Booking" },
+                  { key: "delivery", label: "Delivery" }
+                ] as { key: SourceFilter; label: string }[]
+              ).map((tab) => {
+                const isSelected = sourceFilter === tab.key;
+                return (
+                  <TouchableOpacity
+                    key={tab.key}
+                    style={[
+                      styles.sourceChip,
+                      {
+                        backgroundColor: isSelected ? theme.primary : theme.surface,
+                        borderColor: isSelected ? theme.primary : theme.border
+                      }
+                    ]}
+                    onPress={() => setSourceFilter(tab.key)}
+                    activeOpacity={0.8}
+                  >
+                    <Text
+                      style={[
+                        styles.sourceChipText,
+                        { color: isSelected ? "#ffffff" : theme.textSecondary }
+                      ]}
+                    >
+                      {tab.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </>
+        )}
+
         {/* 4. Active Trip Returns Content */}
-        {!hasActiveTrip ? (
-          /* Empty State: NO ACTIVE TRIP */
+        {isTripLoading && !activeTrip ? (
+          /* Checking Active Trip State */
+          <Card style={styles.emptyCard}>
+            <ActivityIndicator size="large" color={theme.primary} style={{ marginBottom: 12 }} />
+            <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>
+              Checking Active Trip...
+            </Text>
+            <Text style={[styles.emptySubtitle, { color: theme.textSecondary }]}>
+              Verifying your current route trip session
+            </Text>
+          </Card>
+        ) : !hasActiveTrip ? (
+          /* Gated Empty State: NO ACTIVE TRIP */
           <Card style={styles.noTripCard}>
             <View style={[styles.noTripIconCircle, { backgroundColor: isDark ? "#374151" : "#fef2f2" }]}>
               <AlertCircle size={36} color={isDark ? "#f87171" : "#ef4444"} />
             </View>
             <Text style={[styles.noTripTitle, { color: theme.textPrimary }]}>
-              No Active Trip
+              Active Trip Required
             </Text>
             <Text style={[styles.noTripDesc, { color: theme.textSecondary }]}>
-              No Active Trip — Start a Trip from the home dashboard to record and view trip returns.
+              An active delivery trip session is required to record or view trip returns. Start your route trip to begin collecting returns.
             </Text>
             <Button
-              title="Go to Home & Start Trip"
+              title="Start Delivery Trip"
               variant="primary"
               size="md"
               icon={<Truck size={16} color="#ffffff" />}
-              onPress={() => router.push("/" as any)}
+              onPress={() => router.push("/trips/start" as any)}
               style={{ marginTop: Spacing.lg, minWidth: 220 }}
             />
           </Card>
@@ -376,14 +497,16 @@ export default function TripReturnsScreen() {
           <Card style={styles.emptyCard}>
             <RotateCcw size={38} color={theme.textMuted} style={{ marginBottom: 12 }} />
             <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>
-              {searchQuery.trim() ? "No Matching Returns" : "No Returns Collected on This Trip"}
+              {searchQuery.trim() || sourceFilter !== "all"
+                ? "No Matching Returns"
+                : "No Returns Collected on This Trip"}
             </Text>
             <Text style={[styles.emptySubtitle, { color: theme.textSecondary }]}>
-              {searchQuery.trim()
-                ? `No return records match "${searchQuery}". Clear your search keyword.`
-                : `No customer returns have been collected for Trip #${tripInfo?.tripNo || "Active"} yet. Tap '+ Add Return' or collect returns during van order delivery.`}
+              {searchQuery.trim() || sourceFilter !== "all"
+                ? "No return records match your active search or source filter."
+                : `No customer returns have been collected for Trip #${tripInfo?.tripNo || "Active"} yet. Tap '+ Add Return' or collect returns during order booking or delivery.`}
             </Text>
-            {!searchQuery.trim() && (
+            {!searchQuery.trim() && sourceFilter === "all" && (
               <Button
                 title="+ Add Return from Customer"
                 variant="primary"
@@ -405,7 +528,10 @@ export default function TripReturnsScreen() {
             {filteredReturns.map((ret) => {
               const customerName = (ret.customer as any)?.name || "Walk-in Customer";
               const customerCode = (ret.customer as any)?.code || (ret.customer ? "CUST" : "WALK-IN");
-              const effectiveSource = ret.returnSource || ret.source || (ret.orderNo || ret.orderId ? "delivery" : "direct");
+              const effectiveSource =
+                ret.returnSource ||
+                ret.source ||
+                (ret.orderId && !ret.saleId ? "booking" : ret.orderNo || ret.orderId || ret.saleId ? "delivery" : "direct");
               const orderNoDisplay = ret.orderNo || (ret.orderId as any)?.orderNo;
 
               return (
@@ -441,7 +567,7 @@ export default function TripReturnsScreen() {
                       <Text style={[styles.slipTotal, { color: theme.clay }]}>
                         {formatCurrency(ret.returnTotal)}
                       </Text>
-                      <View style={{ marginTop: 4, flexDirection: "row", gap: 4 }}>
+                      <View style={{ marginTop: 4, flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 4 }}>
                         {renderSourceBadge(effectiveSource, orderNoDisplay)}
                         {renderHandoverBadge(ret.handoverStatus || ret.warehouseStatus)}
                       </View>
@@ -455,7 +581,10 @@ export default function TripReturnsScreen() {
                       return (
                         <TouchableOpacity
                           key={`${item.itemCode}-${idx}`}
-                          style={[styles.compactItemRow, { backgroundColor: isDark ? "#1e293b" : "#f8fafc", borderColor: theme.border }]}
+                          style={[
+                            styles.compactItemRow,
+                            { backgroundColor: isDark ? "#1e293b" : "#f8fafc", borderColor: theme.border }
+                          ]}
                           onPress={() => handleOpenDetail(ret, item.itemCode)}
                           activeOpacity={0.8}
                         >
@@ -490,8 +619,9 @@ export default function TripReturnsScreen() {
                             ) : null}
                           </View>
 
-                          <View style={{ alignItems: "flex-end", justifyContent: "flex-start", paddingTop: 2 }}>
+                          <View style={styles.itemBadgeStack}>
                             {renderConditionBadge(item.condition)}
+                            {renderItemStatusBadge(item, ret)}
                           </View>
                         </TouchableOpacity>
                       );
@@ -586,7 +716,7 @@ const styles = StyleSheet.create({
   kpiGrid: {
     flexDirection: "row",
     gap: Spacing.sm,
-    marginBottom: Spacing.base
+    marginBottom: Spacing.sm
   },
   kpiCard: {
     flex: 1,
@@ -612,6 +742,19 @@ const styles = StyleSheet.create({
     fontSize: 10,
     marginTop: 2
   },
+  breakdownStrip: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: Spacing.xs,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    borderRadius: BorderRadius.lg,
+    borderWidth: 1,
+    marginBottom: Spacing.sm
+  },
+  breakdownItem: {
+    marginRight: 2
+  },
   searchBox: {
     flexDirection: "row",
     alignItems: "center",
@@ -619,11 +762,27 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.lg,
     borderWidth: 1,
     height: 42,
-    marginBottom: Spacing.base
+    marginBottom: Spacing.sm
   },
   searchInput: {
     flex: 1,
     fontSize: Typography.sm
+  },
+  sourceFilterRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: Spacing.xs,
+    marginBottom: Spacing.base
+  },
+  sourceChip: {
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+    borderRadius: BorderRadius.full,
+    borderWidth: 1
+  },
+  sourceChipText: {
+    fontSize: Typography.xs,
+    fontWeight: "700"
   },
   noTripCard: {
     alignItems: "center",
@@ -727,11 +886,16 @@ const styles = StyleSheet.create({
   },
   compactItemRow: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     justifyContent: "space-between",
     padding: Spacing.sm,
     borderRadius: BorderRadius.md,
     borderWidth: 1
+  },
+  itemBadgeStack: {
+    alignItems: "flex-end",
+    gap: 4,
+    paddingTop: 2
   },
   itemCodeBadge: {
     fontSize: 10,

@@ -407,6 +407,8 @@ export default function CartScreen() {
       }
       queryClient.invalidateQueries({ queryKey: ["active-trip"] });
       queryClient.invalidateQueries({ queryKey: ["active-trip-returns"] });
+      queryClient.invalidateQueries({ queryKey: ["returns"] });
+      queryClient.invalidateQueries({ queryKey: ["returns-summary"] });
     },
     onError: (err: any) => {
       setIsSubmitting(false);
@@ -515,6 +517,8 @@ export default function CartScreen() {
       queryClient.invalidateQueries({ queryKey: ["products"] });
       queryClient.invalidateQueries({ queryKey: ["active-trip"] });
       queryClient.invalidateQueries({ queryKey: ["active-trip-returns"] });
+      queryClient.invalidateQueries({ queryKey: ["returns"] });
+      queryClient.invalidateQueries({ queryKey: ["returns-summary"] });
     },
     onError: (err: any) => {
       setIsSubmitting(false);

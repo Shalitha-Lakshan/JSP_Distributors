@@ -569,6 +569,17 @@ export interface ActiveTripReturnsResponse {
     totalReturnValue: number;
     pendingHandoverUnits?: number;
     handedOverUnits?: number;
+    conditionBreakdown?: {
+      resellable: number;
+      damaged: number;
+      expired: number;
+    };
+    statusBreakdown?: {
+      pendingInspection: number;
+      approved: number;
+      rejected: number;
+      dispatched: number;
+    };
   };
   returns: CustomerReturn[];
 }
@@ -638,6 +649,7 @@ export interface EligibleInvoiceItem {
   alreadyReturnedQty: number;
   eligibleQty: number;
   returnPrice: number;
+  currentSellingPrice?: number;
 }
 
 export interface EligibleInvoice {

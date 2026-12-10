@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -12,47 +12,44 @@ import {
   TouchableOpacity,
   View
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   ArrowLeft,
-  Calendar,
   CheckCircle,
   Clock,
-  Filter,
   FileText,
   Lock,
-  Plus,
   RotateCcw,
   Search,
-  Tag,
-  User,
+  Truck,
   Users,
   X
 } from "lucide-react-native";
 import { returnsApi } from "../../src/api/returns";
-import { tripsApi } from "../../src/api/trips";
 import { useTripStore } from "../../src/store/tripStore";
 import { assertOnline } from "../../src/utils/networkGuard";
 import {
+  ActiveTripReturnsResponse,
   Customer,
   CustomerReturn,
   CustomerReturnItem,
   EligibleInvoice,
   EligibleInvoiceItem,
-  ReturnCondition,
-  TripSession
+  ReturnCondition
 } from "../../src/types";
 import { CustomerSelectorModal } from "../../src/components/pos/CustomerSelectorModal";
 import { QuantitySelector } from "../../src/components/pos/QuantitySelector";
+import { Badge } from "../../src/components/common/Badge";
+import { ReturnDetailModal } from "../../src/components/returns/ReturnDetailModal";
 import { useResponsive } from "../../src/hooks/useResponsive";
 import { BorderRadius, Colors, Spacing, Typography } from "../../src/theme/colors";
 
 const formatCurrency = (val: number) =>
   `Rs. ${Number(val || 0).toLocaleString("en-LK", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
   })}`;
 
 const formatDate = (dateStr?: string) => {
@@ -62,6 +59,16 @@ const formatDate = (dateStr?: string) => {
     month: "short",
     day: "numeric"
   });
+};
+
+const getMaxAllowedReturnPrice = (item?: EligibleInvoiceItem | null): number => {
+  if (!item) return 0;
+  const invoicedPrice = Number(item.returnPrice || 0);
+  const cataloguePrice = Number(item.currentSellingPrice || 0);
+  if (invoicedPrice > 0 && cataloguePrice > 0) {
+    return Math.min(invoicedPrice, cataloguePrice);
+  }
+  return invoicedPrice > 0 ? invoicedPrice : cataloguePrice;
 };
 
 interface ReturnItemDraft {
@@ -78,7 +85,11 @@ export default function ReturnsScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { isTablet, contentMaxWidth } = useResponsive();
-  const { fetchActiveTrip } = useTripStore();
+  const {
+    activeTrip,
+    isLoading: isTripLoading,
+    fetchActiveTrip
+  } = useTripStore();
 
   // Navigation tab: 'new' | 'history'
   const [activeTab, setActiveTab] = useState<"new" | "history">("new");
@@ -91,17 +102,12 @@ export default function ReturnsScreen() {
   const [priceStrings, setPriceStrings] = useState<Record<string, string>>({});
   const [priceErrors, setPriceErrors] = useState<Record<string, string>>({});
 
-  // --- Return History Filters ---
+  // --- Return History Filters & Detail Modal ---
   const [historySearch, setHistorySearch] = useState("");
   const [conditionFilter, setConditionFilter] = useState<string>("all");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-
-  // Query: Active Trip Session
-  const { data: activeTrip } = useQuery<TripSession | null>({
-    queryKey: ["active-trip"],
-    queryFn: tripsApi.getActiveTrip,
-    staleTime: 60 * 1000
-  });
+  const [selectedReturn, setSelectedReturn] = useState<CustomerReturn | null>(null);
+  const [selectedItemCode, setSelectedItemCode] = useState<string | undefined>(undefined);
+  const [detailModalVisible, setDetailModalVisible] = useState(false);
 
   // Query: Eligible Invoices for Selected Customer
   const {
@@ -111,20 +117,42 @@ export default function ReturnsScreen() {
   } = useQuery<EligibleInvoice[]>({
     queryKey: ["eligible-invoices", selectedCustomer?._id],
     queryFn: () => returnsApi.getEligibleInvoices(selectedCustomer!._id),
-    enabled: !!selectedCustomer?._id
+    enabled: Boolean(activeTrip?._id && selectedCustomer?._id)
   });
 
-  // Query: Return History
+  // Query: Active Trip Return History (direct + booking + delivery)
   const {
-    data: returnHistory = [],
+    data: activeTripReturnsData,
     isLoading: isLoadingHistory,
     isRefetching: isRefetchingHistory,
     refetch: refetchHistory
-  } = useQuery<CustomerReturn[]>({
-    queryKey: ["returns"],
-    queryFn: () => returnsApi.getReturns(),
-    staleTime: 60 * 1000
+  } = useQuery<ActiveTripReturnsResponse>({
+    queryKey: ["active-trip-returns", activeTrip?._id ?? "none"],
+    queryFn: returnsApi.getActiveTripReturns,
+    enabled: Boolean(activeTrip?._id),
+    staleTime: 10 * 1000
   });
+
+  const returnHistory = useMemo(
+    () => (activeTrip?._id ? activeTripReturnsData?.returns || [] : []),
+    [activeTrip?._id, activeTripReturnsData]
+  );
+
+  // Synchronize active trip and trip returns whenever screen is focused
+  useFocusEffect(
+    useCallback(() => {
+      let isActive = true;
+      (async () => {
+        const trip = await fetchActiveTrip();
+        if (isActive && trip?._id) {
+          refetchHistory();
+        }
+      })();
+      return () => {
+        isActive = false;
+      };
+    }, [fetchActiveTrip, refetchHistory])
+  );
 
   // Selected invoice object
   const currentInvoice = useMemo(() => {
@@ -135,20 +163,21 @@ export default function ReturnsScreen() {
   // Handle invoice selection
   const handleSelectInvoice = (invoice: EligibleInvoice) => {
     setSelectedInvoiceNo(invoice.invoiceNo);
-    // Initialize drafts with 0 quantity
+    // Initialize drafts with 0 quantity and default unit price capped at allowed max
     const initialDrafts: Record<string, ReturnItemDraft> = {};
     const initialPriceStrings: Record<string, string> = {};
     invoice.items.forEach((item) => {
+      const defaultPrice = getMaxAllowedReturnPrice(item);
       initialDrafts[item.itemCode] = {
         productId: item.productId,
         itemCode: item.itemCode,
         itemName: item.itemName,
         quantity: 0,
-        returnPrice: item.returnPrice,
+        returnPrice: defaultPrice,
         condition: "resellable",
         reason: ""
       };
-      initialPriceStrings[item.itemCode] = String(item.returnPrice);
+      initialPriceStrings[item.itemCode] = String(defaultPrice);
     });
     setItemDrafts(initialDrafts);
     setPriceStrings(initialPriceStrings);
@@ -178,7 +207,7 @@ export default function ReturnsScreen() {
     } else if (num > maxPrice) {
       setPriceErrors((prev) => ({
         ...prev,
-        [itemCode]: `Return price cannot exceed invoiced price (${formatCurrency(maxPrice)})`
+        [itemCode]: `Return price cannot exceed max allowed price (${formatCurrency(maxPrice)})`
       }));
     } else {
       setPriceErrors((prev) => {
@@ -295,32 +324,43 @@ export default function ReturnsScreen() {
       });
     },
     onSuccess: async () => {
-      // Invalidate relevant queries
-      await queryClient.invalidateQueries({ queryKey: ["returns"] });
-      await queryClient.invalidateQueries({ queryKey: ["active-trip-returns"] });
-      await queryClient.invalidateQueries({ queryKey: ["eligible-invoices"] });
-      await queryClient.invalidateQueries({ queryKey: ["daily-closing"] });
-      await queryClient.invalidateQueries({ queryKey: ["active-trip"] });
-      await queryClient.invalidateQueries({ queryKey: ["customers"] });
-      await queryClient.invalidateQueries({ queryKey: ["customer-ledger"] });
-      await queryClient.invalidateQueries({ queryKey: ["products"] });
-      await fetchActiveTrip();
+      const recordedValue = summaryTotals.totalValue;
+
+      // Reset form immediately so repeated returns stay clean
+      setSelectedCustomer(null);
+      setSelectedInvoiceNo(null);
+      setItemDrafts({});
+      setPriceStrings({});
+      setPriceErrors({});
+
+      // Invalidate & refresh relevant queries immediately
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["returns"] }),
+        queryClient.invalidateQueries({ queryKey: ["active-trip-returns"] }),
+        queryClient.invalidateQueries({ queryKey: ["returns-summary"] }),
+        queryClient.invalidateQueries({ queryKey: ["eligible-invoices"] }),
+        queryClient.invalidateQueries({ queryKey: ["daily-closing"] }),
+        queryClient.invalidateQueries({ queryKey: ["active-trip"] }),
+        queryClient.invalidateQueries({ queryKey: ["customers"] }),
+        queryClient.invalidateQueries({ queryKey: ["customer-ledger"] }),
+        queryClient.invalidateQueries({ queryKey: ["products"] }),
+        fetchActiveTrip()
+      ]);
+      await refetchHistory();
 
       Alert.alert(
         "Return Recorded Successfully",
         `Customer return of ${formatCurrency(
-          summaryTotals.totalValue
-        )} has been processed. Stock and ledger balances have been updated.`,
+          recordedValue
+        )} has been recorded. Customer balance has been adjusted and items are queued for Warehouse Inspection.`,
         [
           {
-            text: "View History",
-            onPress: () => {
-              // Reset new return form
-              setSelectedCustomer(null);
-              setSelectedInvoiceNo(null);
-              setItemDrafts({});
-              setActiveTab("history");
-            }
+            text: "Back to Trip Returns",
+            onPress: () => router.back()
+          },
+          {
+            text: "View Trip History",
+            onPress: () => setActiveTab("history")
           }
         ]
       );
@@ -357,14 +397,14 @@ export default function ReturnsScreen() {
 
     const hasPriceError = activeReturnItems.some((item) => {
       const origItem = currentInvoice?.items.find((i) => i.itemCode === item.itemCode);
-      const maxPrice = origItem?.returnPrice || 0;
+      const maxPrice = getMaxAllowedReturnPrice(origItem);
       return item.returnPrice <= 0 || item.returnPrice > maxPrice || !!priceErrors[item.itemCode];
     });
 
     if (hasPriceError) {
       Alert.alert(
         "Invalid Return Price",
-        "Please resolve return unit price errors before confirming the return. Price must be greater than Rs. 0 and cannot exceed the original invoiced selling price."
+        "Please resolve return unit price errors before confirming the return. Unit price must be greater than Rs. 0 and cannot exceed the original invoiced or current selling price."
       );
       return;
     }
@@ -376,7 +416,7 @@ export default function ReturnsScreen() {
         `Invoice: ${selectedInvoiceNo}\n` +
         `Items: ${activeReturnItems.length} lines (${summaryTotals.totalUnits} units)\n` +
         `Total Return: ${formatCurrency(summaryTotals.totalValue)}\n\n` +
-        `Resellable stock will be restored immediately. Damaged/expired goods will be held for manager supplier dispatch.`,
+        `Customer ledger balance will be credited. All returned items will enter Pending Warehouse Inspection before restocking or supplier dispatch.`,
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -391,22 +431,58 @@ export default function ReturnsScreen() {
   const filteredHistory = useMemo(() => {
     return returnHistory.filter((ret) => {
       const q = historySearch.trim().toLowerCase();
+      const ordNo = ret.orderNo || (ret.orderId as any)?.orderNo || "";
       const matchesSearch =
         !q ||
         ret.invoiceNo.toLowerCase().includes(q) ||
+        ordNo.toLowerCase().includes(q) ||
         (typeof ret.customer === "object" &&
-          ret.customer?.name?.toLowerCase().includes(q));
+          ret.customer?.name?.toLowerCase().includes(q)) ||
+        (ret.items || []).some(
+          (it) =>
+            it.itemCode?.toLowerCase().includes(q) ||
+            it.itemName?.toLowerCase().includes(q)
+        );
 
       const matchesCondition =
         conditionFilter === "all" ||
         ret.items.some((it) => it.condition === conditionFilter);
 
-      const matchesStatus =
-        statusFilter === "all" || ret.status === statusFilter;
-
-      return matchesSearch && matchesCondition && matchesStatus;
+      return matchesSearch && matchesCondition;
     });
-  }, [returnHistory, historySearch, conditionFilter, statusFilter]);
+  }, [returnHistory, historySearch, conditionFilter]);
+
+  const renderHistoryStatusBadge = (item: CustomerReturnItem, parentReturn: CustomerReturn) => {
+    const isDispatched = item.status === "dispatched" || parentReturn.status === "dispatched";
+    if (isDispatched) {
+      return <Badge label="Dispatched" variant="info" size="sm" />;
+    }
+    const inspStatus = item.inspectionStatus || parentReturn.inspectionStatus || "pending_inspection";
+    switch (inspStatus) {
+      case "approved":
+        return <Badge label="Approved" variant="success" size="sm" />;
+      case "partially_approved":
+        return <Badge label="Partially Approved" variant="warning" size="sm" />;
+      case "rejected":
+        return <Badge label="Rejected" variant="danger" size="sm" />;
+      default:
+        return <Badge label="Pending Inspection" variant="warning" size="sm" />;
+    }
+  };
+
+  const renderSourceBadge = (ret: CustomerReturn) => {
+    const source =
+      ret.returnSource ||
+      ret.source ||
+      (ret.orderId && !ret.saleId ? "booking" : ret.orderId || ret.orderNo || ret.saleId ? "delivery" : "direct");
+    if (source === "booking") {
+      return <Badge label="Booking Return" variant="info" size="sm" />;
+    }
+    if (source === "delivery") {
+      return <Badge label="Delivery Return" variant="success" size="sm" />;
+    }
+    return <Badge label="Direct Return" variant="neutral" size="sm" />;
+  };
 
   return (
     <KeyboardAvoidingView
@@ -476,38 +552,46 @@ export default function ReturnsScreen() {
         ]}
         refreshControl={
           <RefreshControl
-            refreshing={isLoadingHistory || isRefetchingHistory}
-            onRefresh={() => {
-              refetchHistory();
-              if (selectedCustomer) refetchInvoices();
+            refreshing={isRefetchingHistory}
+            onRefresh={async () => {
+              const trip = await fetchActiveTrip();
+              if (trip?._id) {
+                await refetchHistory();
+                if (selectedCustomer) await refetchInvoices();
+              }
             }}
             colors={[Colors.leaf]}
           />
         }
       >
-        {activeTab === "new" ? (
+        {isTripLoading && !activeTrip ? (
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="large" color={Colors.leaf} />
+            <Text style={styles.loadingText}>Checking active delivery trip...</Text>
+          </View>
+        ) : !activeTrip ? (
+          <View style={styles.sectionCard}>
+            <View style={styles.emptyCard}>
+              <Lock size={36} color="#ea580c" />
+              <Text style={styles.emptyTitle}>Active Trip Required</Text>
+              <Text style={styles.emptyDesc}>
+                An active delivery trip session is required to record customer returns or view trip return history.
+              </Text>
+              <TouchableOpacity
+                style={[styles.startTripBtn, { alignSelf: "center", marginTop: Spacing.md, paddingHorizontal: 20, paddingVertical: 10, flexDirection: "row", alignItems: "center", gap: 6 }]}
+                onPress={() => router.push("/trips/start" as any)}
+                activeOpacity={0.85}
+              >
+                <Truck size={15} color="#ffffff" />
+                <Text style={styles.startTripBtnText}>Start Delivery Trip</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : activeTab === "new" ? (
           /* ==============================================================
              TAB 1: NEW CUSTOMER RETURN
              ============================================================== */
           <View>
-            {/* Active Trip Notice */}
-            {!activeTrip ? (
-              <View style={styles.warningCard}>
-                <Lock size={20} color="#ea580c" style={{ marginRight: 10 }} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.warningTitle}>Active Trip Required</Text>
-                  <Text style={styles.warningText}>
-                    Please start a delivery trip session before logging customer returns.
-                  </Text>
-                  <TouchableOpacity
-                    style={styles.startTripBtn}
-                    onPress={() => router.push("/trips/start" as any)}
-                  >
-                    <Text style={styles.startTripBtnText}>Start Trip</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            ) : null}
 
             {/* Step 1: Customer Selection */}
             <View style={styles.sectionCard}>
@@ -639,9 +723,11 @@ export default function ReturnsScreen() {
                 </View>
 
                 {currentInvoice.items.map((item) => {
+                  const maxAllowedPrice = getMaxAllowedReturnPrice(item);
                   const draft = itemDrafts[item.itemCode] || {
                     quantity: 0,
-                    condition: "resellable",
+                    returnPrice: maxAllowedPrice,
+                    condition: "resellable" as ReturnCondition,
                     reason: ""
                   };
 
@@ -662,6 +748,9 @@ export default function ReturnsScreen() {
                           <Text style={styles.itemReturnName}>{item.itemName}</Text>
                           <Text style={styles.itemReturnCode}>
                             Code: {item.itemCode} • Invoiced Price: {formatCurrency(item.returnPrice)}
+                            {item.currentSellingPrice && item.currentSellingPrice !== item.returnPrice
+                              ? ` • Current: ${formatCurrency(item.currentSellingPrice)}`
+                              : ""}
                           </Text>
                           <Text style={styles.itemReturnStockInfo}>
                             Sold: {item.soldQty} | Previously Returned: {item.alreadyReturnedQty} | Available:{" "}
@@ -695,7 +784,7 @@ export default function ReturnsScreen() {
                             <View style={styles.priceHeaderRow}>
                               <Text style={styles.configLabel}>Return Unit Price (LKR):</Text>
                               <Text style={styles.priceBenchmarkText}>
-                                Max: {formatCurrency(item.returnPrice)}
+                                Max: {formatCurrency(maxAllowedPrice)}
                               </Text>
                             </View>
                             <View
@@ -714,7 +803,7 @@ export default function ReturnsScreen() {
                                     : String(draft.returnPrice)
                                 }
                                 onChangeText={(text) =>
-                                  handlePriceChange(item.itemCode, text, item.returnPrice)
+                                  handlePriceChange(item.itemCode, text, maxAllowedPrice)
                                 }
                                 placeholder="0.00"
                                 placeholderTextColor={Colors.textMuted}
@@ -739,8 +828,8 @@ export default function ReturnsScreen() {
                                     style={[
                                       styles.conditionPill,
                                       isCondSelected && styles.conditionPillSelected,
-                                      cond === "damaged" && isCondSelected && { backgroundColor: "#f59e0b" },
-                                      cond === "expired" && isCondSelected && { backgroundColor: "#ef4444" }
+                                      cond === "damaged" && isCondSelected && { backgroundColor: "#f59e0b", borderColor: "#f59e0b" },
+                                      cond === "expired" && isCondSelected && { backgroundColor: "#ef4444", borderColor: "#ef4444" }
                                     ]}
                                     onPress={() => handleConditionChange(item.itemCode, cond)}
                                   >
@@ -751,7 +840,7 @@ export default function ReturnsScreen() {
                                       ]}
                                     >
                                       {cond === "resellable"
-                                        ? "Resellable (Restock)"
+                                        ? "Resellable"
                                         : cond === "damaged"
                                         ? "Damaged"
                                         : "Expired"}
@@ -810,7 +899,7 @@ export default function ReturnsScreen() {
                 {summaryTotals.resellableUnits > 0 && (
                   <View style={styles.summaryRow}>
                     <Text style={styles.summarySubLabel}>
-                      • Resellable (Restock van):
+                      • Resellable (Pending warehouse inspection):
                     </Text>
                     <Text style={styles.summarySubValue}>
                       {summaryTotals.resellableUnits} units ({formatCurrency(summaryTotals.resellableValue)})
@@ -939,16 +1028,21 @@ export default function ReturnsScreen() {
                   typeof ret.customer === "object"
                     ? ret.customer?.name
                     : "Customer";
+                const orderNoDisplay = ret.orderNo || (ret.orderId as any)?.orderNo;
 
                 return (
                   <View key={ret._id} style={styles.historyCard}>
                     {/* Header */}
                     <View style={styles.historyCardHeader}>
-                      <View>
+                      <View style={{ flex: 1, marginRight: Spacing.sm }}>
                         <Text style={styles.historyCustomerName}>{customerName}</Text>
                         <Text style={styles.historyInvoiceNo}>
                           Orig. Invoice: {ret.invoiceNo}
+                          {orderNoDisplay ? ` • ${orderNoDisplay}` : ""}
                         </Text>
+                        <View style={{ marginTop: 4, flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
+                          {renderSourceBadge(ret)}
+                        </View>
                       </View>
                       <View style={styles.historyRightHeader}>
                         <Text style={styles.historyReturnTotal}>
@@ -966,8 +1060,17 @@ export default function ReturnsScreen() {
                         const isResellable = it.condition === "resellable";
                         const isDamaged = it.condition === "damaged";
                         return (
-                          <View key={`item-${idx}`} style={styles.historyItemRow}>
-                            <View style={{ flex: 1 }}>
+                          <TouchableOpacity
+                            key={`item-${idx}`}
+                            style={styles.historyItemRow}
+                            activeOpacity={0.75}
+                            onPress={() => {
+                              setSelectedReturn(ret);
+                              setSelectedItemCode(it.itemCode);
+                              setDetailModalVisible(true);
+                            }}
+                          >
+                            <View style={{ flex: 1, marginRight: Spacing.sm }}>
                               <Text style={styles.historyItemName}>{it.itemName}</Text>
                               <Text style={styles.historyItemSub}>
                                 Code: {it.itemCode} • Qty: {it.quantity} @ {formatCurrency(it.returnPrice)}
@@ -979,51 +1082,50 @@ export default function ReturnsScreen() {
                               ) : null}
                             </View>
 
-                            <View
-                              style={[
-                                styles.historyConditionBadge,
-                                isResellable && { backgroundColor: "#dcfce7" },
-                                isDamaged && { backgroundColor: "#fef3c7" },
-                                it.condition === "expired" && { backgroundColor: "#fee2e2" }
-                              ]}
-                            >
-                              <Text
+                            <View style={{ alignItems: "flex-end", gap: 4 }}>
+                              <View
                                 style={[
-                                  styles.historyConditionBadgeText,
-                                  isResellable && { color: "#15803d" },
-                                  isDamaged && { color: "#b45309" },
-                                  it.condition === "expired" && { color: "#b91c1c" }
+                                  styles.historyConditionBadge,
+                                  isResellable && { backgroundColor: "#dcfce7" },
+                                  isDamaged && { backgroundColor: "#fef3c7" },
+                                  it.condition === "expired" && { backgroundColor: "#fee2e2" }
                                 ]}
                               >
-                                {it.condition}
-                              </Text>
+                                <Text
+                                  style={[
+                                    styles.historyConditionBadgeText,
+                                    isResellable && { color: "#15803d" },
+                                    isDamaged && { color: "#b45309" },
+                                    it.condition === "expired" && { color: "#b91c1c" }
+                                  ]}
+                                >
+                                  {it.condition}
+                                </Text>
+                              </View>
+                              {renderHistoryStatusBadge(it, ret)}
                             </View>
-                          </View>
+                          </TouchableOpacity>
                         );
                       })}
                     </View>
 
                     {/* Footer */}
-                    <View style={styles.historyCardFooter}>
+                    <TouchableOpacity
+                      style={styles.historyCardFooter}
+                      activeOpacity={0.75}
+                      onPress={() => {
+                        setSelectedReturn(ret);
+                        setSelectedItemCode(undefined);
+                        setDetailModalVisible(true);
+                      }}
+                    >
                       <Text style={styles.historyCashierText}>
                         Processed by: {typeof ret.cashier === "object" ? ret.cashier?.name : "Rep"}
                       </Text>
-                      <View
-                        style={[
-                          styles.historyStatusBadge,
-                          ret.status === "dispatched" && { backgroundColor: "#e0f2fe" }
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.historyStatusBadgeText,
-                            ret.status === "dispatched" && { color: "#0369a1" }
-                          ]}
-                        >
-                          {ret.status === "dispatched" ? "Dispatched to Supplier" : "Recorded"}
-                        </Text>
-                      </View>
-                    </View>
+                      <Text style={{ fontSize: Typography.xs, fontWeight: "700", color: Colors.leaf }}>
+                        View Details →
+                      </Text>
+                    </TouchableOpacity>
                   </View>
                 );
               })
@@ -1040,10 +1142,20 @@ export default function ReturnsScreen() {
           setSelectedCustomer(cust);
           setSelectedInvoiceNo(null);
           setItemDrafts({});
+          setPriceStrings({});
+          setPriceErrors({});
           setCustomerModalVisible(false);
         }}
         onClose={() => setCustomerModalVisible(false)}
         allowWalkIn={false}
+      />
+
+      {/* Full Return Lifecycle Detail Modal */}
+      <ReturnDetailModal
+        visible={detailModalVisible}
+        onClose={() => setDetailModalVisible(false)}
+        returnRecord={selectedReturn}
+        selectedItemCode={selectedItemCode}
       />
     </KeyboardAvoidingView>
   );

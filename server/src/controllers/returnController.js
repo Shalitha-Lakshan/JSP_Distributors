@@ -380,7 +380,8 @@ exports.getEligibleInvoices = async (req, res) => {
       status: { $ne: "cancelled" }
     })
       .sort({ createdAt: -1 })
-      .limit(30);
+      .limit(30)
+      .populate("items.product", "currentSellingPrice");
 
     const eligibleInvoices = [];
 
@@ -398,14 +399,20 @@ exports.getEligibleInvoices = async (req, res) => {
         const returnedQty = returnQtyMap[item.itemCode] || 0;
         const availableQty = Math.max(0, item.quantity - returnedQty);
         if (availableQty > 0) {
+          const productId = item.product?._id || item.product;
+          const currentSellingPrice =
+            typeof item.product === "object" && item.product?.currentSellingPrice !== undefined
+              ? item.product.currentSellingPrice
+              : item.sellingPrice;
           eligibleItems.push({
-            productId: item.product,
+            productId,
             itemCode: item.itemCode,
             itemName: item.itemName,
             soldQty: item.quantity,
             alreadyReturnedQty: returnedQty,
             eligibleQty: availableQty,
-            returnPrice: item.sellingPrice
+            returnPrice: item.sellingPrice,
+            currentSellingPrice
           });
         }
       });
@@ -466,7 +473,18 @@ exports.getActiveTripReturns = async (req, res) => {
           collectedUnits: 0,
           totalReturnValue: 0,
           pendingHandoverUnits: 0,
-          handedOverUnits: 0
+          handedOverUnits: 0,
+          conditionBreakdown: {
+            resellable: 0,
+            damaged: 0,
+            expired: 0
+          },
+          statusBreakdown: {
+            pendingInspection: 0,
+            approved: 0,
+            rejected: 0,
+            dispatched: 0
+          }
         },
         returns: []
       });
@@ -514,6 +532,8 @@ exports.getActiveTripReturns = async (req, res) => {
         select: "invoiceNo orderId tripId netTotal",
         populate: { path: "orderId", select: "orderNo orderStatus" }
       })
+      .populate("inspectedBy", "name")
+      .populate("warehouseReceivedBy", "name")
       .populate("items.productId", "displayName itemCode supplier currentBillingPrice currentSellingPrice");
 
     // 6. Normalize and deduplicate by Return ID
@@ -522,6 +542,8 @@ exports.getActiveTripReturns = async (req, res) => {
     let totalValue = 0;
     let pendingHandoverUnits = 0;
     let handedOverUnits = 0;
+    const conditionBreakdown = { resellable: 0, damaged: 0, expired: 0 };
+    const statusBreakdown = { pendingInspection: 0, approved: 0, rejected: 0, dispatched: 0 };
 
     for (const doc of returnsDocs) {
       const ret = doc.toObject();
@@ -549,6 +571,34 @@ exports.getActiveTripReturns = async (req, res) => {
       (ret.items || []).forEach((item) => {
         const qty = Number(item.quantity) || 0;
         slipUnits += qty;
+
+        if (item.condition === "damaged") {
+          conditionBreakdown.damaged += qty;
+        } else if (item.condition === "expired") {
+          conditionBreakdown.expired += qty;
+        } else {
+          conditionBreakdown.resellable += qty;
+        }
+
+        const itemDispatched = item.status === "dispatched" || ret.status === "dispatched";
+        const itemInspStatus = item.inspectionStatus || ret.inspectionStatus || "pending_inspection";
+        if (itemDispatched) {
+          statusBreakdown.dispatched += qty;
+        } else if (itemInspStatus === "approved") {
+          statusBreakdown.approved += qty;
+        } else if (itemInspStatus === "rejected") {
+          statusBreakdown.rejected += qty;
+        } else if (itemInspStatus === "partially_approved") {
+          statusBreakdown.approved += Number(item.approvedResellableQty || 0);
+          statusBreakdown.rejected += Number(item.rejectedQty || 0);
+          const remaining = Math.max(
+            0,
+            qty - Number(item.approvedResellableQty || 0) - Number(item.rejectedQty || 0)
+          );
+          statusBreakdown.pendingInspection += remaining;
+        } else {
+          statusBreakdown.pendingInspection += qty;
+        }
       });
       totalUnits += slipUnits;
 
@@ -584,7 +634,9 @@ exports.getActiveTripReturns = async (req, res) => {
         collectedUnits: totalUnits,
         totalReturnValue: Math.round(totalValue * 100) / 100,
         pendingHandoverUnits,
-        handedOverUnits
+        handedOverUnits,
+        conditionBreakdown,
+        statusBreakdown
       },
       returns: normalizedReturns
     });
