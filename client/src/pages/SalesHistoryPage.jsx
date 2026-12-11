@@ -90,7 +90,7 @@ const SalesHistoryPage = () => {
     itemName: "",
     quantity: "",
     returnPrice: "",
-    condition: "resellable",
+    condition: "expired",
     originalInvoiceNo: "",
     reason: ""
   });
@@ -319,7 +319,7 @@ const SalesHistoryPage = () => {
       itemName: "",
       quantity: "",
       returnPrice: "",
-      condition: "resellable",
+      condition: "expired",
       originalInvoiceNo: "",
       reason: ""
     });
@@ -623,7 +623,7 @@ const SalesHistoryPage = () => {
       itemName: "",
       quantity: "",
       returnPrice: "",
-      condition: "resellable",
+      condition: "expired",
       originalInvoiceNo: "",
       reason: ""
     });
@@ -2019,7 +2019,7 @@ const SalesHistoryPage = () => {
                             itemName: "",
                             quantity: "",
                             returnPrice: "",
-                            condition: "resellable",
+                            condition: "expired",
                             originalInvoiceNo: "",
                             reason: ""
                           });
@@ -2085,10 +2085,14 @@ const SalesHistoryPage = () => {
                         value={returnForm.condition}
                         onChange={handleReturnChange}
                       >
-                        <option value="resellable">Resellable</option>
-                        <option value="damaged">Damaged</option>
                         <option value="expired">Expired</option>
+                        <option value="resellable">Resellable</option>
                       </select>
+                      <p className="text-xs text-ink/60">
+                        {returnForm.condition === "resellable"
+                          ? "Resellable returns will enter warehouse inspection before stock restoration."
+                          : "Expired returns are queued for supplier return dispatch and will not be restocked."}
+                      </p>
                       <input
                         className="rounded-lg border border-slatewash px-3 py-3 text-base"
                         name="originalInvoiceNo"
@@ -2320,7 +2324,7 @@ const SalesHistoryPage = () => {
                             itemName: "",
                             quantity: "",
                             returnPrice: "",
-                            condition: "resellable",
+                            condition: "expired",
                             originalInvoiceNo: "",
                             reason: ""
                           });
@@ -2386,10 +2390,14 @@ const SalesHistoryPage = () => {
                         value={returnForm.condition}
                         onChange={handleReturnChange}
                       >
-                        <option value="resellable">Resellable</option>
-                        <option value="damaged">Damaged</option>
                         <option value="expired">Expired</option>
+                        <option value="resellable">Resellable</option>
                       </select>
+                      <p className="text-xs text-ink/60">
+                        {returnForm.condition === "resellable"
+                          ? "Resellable returns will enter warehouse inspection before stock restoration."
+                          : "Expired returns are queued for supplier return dispatch and will not be restocked."}
+                      </p>
                       <input
                         className="rounded-lg border border-slatewash px-3 py-3 text-base"
                         name="originalInvoiceNo"

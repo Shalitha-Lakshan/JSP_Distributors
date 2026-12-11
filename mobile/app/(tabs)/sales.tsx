@@ -10,7 +10,7 @@ import {
   View
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -61,6 +61,7 @@ const formatTime = (iso?: string) => {
 
 export default function SalesScreen() {
   const router = useRouter();
+  const { tab } = useLocalSearchParams<{ tab?: string }>();
   const { isTablet, contentMaxWidth } = useResponsive();
   const user = useAuthStore((state) => state.user);
   const { isOffline, isServerUnavailable } = useNetworkStatus();
@@ -79,7 +80,17 @@ export default function SalesScreen() {
     refreshSyncMetadata();
   }, [refreshSyncMetadata]);
 
-  const [tabMode, setTabMode] = useState<TabMode>("sales");
+  const [tabMode, setTabMode] = useState<TabMode>(
+    tab === "invoices" || tab === "sales" ? "sales" : "orders"
+  );
+
+  useEffect(() => {
+    if (tab === "invoices" || tab === "sales") {
+      setTabMode("sales");
+    } else if (tab === "orders") {
+      setTabMode("orders");
+    }
+  }, [tab]);
   const [search, setSearch] = useState("");
   const [selectedReceiptSale, setSelectedReceiptSale] = useState<Sale | null>(null);
   const [selectedReceiptOrder, setSelectedReceiptOrder] = useState<Order | null>(null);
@@ -286,22 +297,34 @@ export default function SalesScreen() {
         {/* Tab Switcher */}
         <View style={styles.tabBar}>
           <Pressable
-            onPress={() => setTabMode("sales")}
-            style={[styles.tab, tabMode === "sales" && styles.tabActive]}
+            onPress={() => setTabMode("orders")}
+            style={[styles.tab, tabMode === "orders" && styles.tabActive]}
+            accessibilityRole="button"
+            accessibilityState={{ selected: tabMode === "orders" }}
           >
-            <Receipt size={16} color={tabMode === "sales" ? Colors.leaf : Colors.textMuted} style={{ marginRight: 6 }} />
-            <Text style={[styles.tabText, tabMode === "sales" && styles.tabTextActive]}>
-              Sales Invoices ({activeSalesSummary.activeCount})
+            <Truck size={16} color={tabMode === "orders" ? Colors.leaf : Colors.textMuted} style={{ marginRight: 6 }} />
+            <Text
+              style={[styles.tabText, tabMode === "orders" && styles.tabTextActive]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+            >
+              Van Orders ({pendingOrdersCount})
             </Text>
           </Pressable>
 
           <Pressable
-            onPress={() => setTabMode("orders")}
-            style={[styles.tab, tabMode === "orders" && styles.tabActive]}
+            onPress={() => setTabMode("sales")}
+            style={[styles.tab, tabMode === "sales" && styles.tabActive]}
+            accessibilityRole="button"
+            accessibilityState={{ selected: tabMode === "sales" }}
           >
-            <Truck size={16} color={tabMode === "orders" ? Colors.clay : Colors.textMuted} style={{ marginRight: 6 }} />
-            <Text style={[styles.tabText, tabMode === "orders" && styles.tabTextActiveClay]}>
-              Van Orders ({pendingOrdersCount})
+            <Receipt size={16} color={tabMode === "sales" ? Colors.clay : Colors.textMuted} style={{ marginRight: 6 }} />
+            <Text
+              style={[styles.tabText, tabMode === "sales" && styles.tabTextActiveClay]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+            >
+              Sales Invoices ({activeSalesSummary.activeCount})
             </Text>
           </Pressable>
         </View>

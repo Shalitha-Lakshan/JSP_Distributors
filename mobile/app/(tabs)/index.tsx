@@ -336,7 +336,7 @@ export default function DashboardScreen() {
                 !activeTrip && styles.actionCardDisabled
               ]}
               onPress={() => {
-                useCartStore.getState().setTransactionMode("sale");
+                useCartStore.getState().setTransactionMode("order");
                 handleRestrictedAction("/(tabs)/products", "issue sales");
               }}
               activeOpacity={0.8}

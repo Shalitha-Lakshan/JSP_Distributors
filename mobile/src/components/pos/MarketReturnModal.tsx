@@ -57,7 +57,7 @@ export const MarketReturnModal: React.FC<MarketReturnModalProps> = ({
   const [quantity, setQuantity] = useState(1);
   const [returnPriceStr, setReturnPriceStr] = useState<string>("");
   const [priceError, setPriceError] = useState<string | null>(null);
-  const [condition, setCondition] = useState<"resellable" | "damaged" | "expired">("resellable");
+  const [condition, setCondition] = useState<"expired" | "resellable">("expired");
   const [reason, setReason] = useState("");
   const [step, setStep] = useState<"select_product" | "enter_details">("select_product");
 
@@ -109,7 +109,7 @@ export const MarketReturnModal: React.FC<MarketReturnModalProps> = ({
       const initPrice = initialReturn.returnPrice || matched?.currentSellingPrice || 0;
       setReturnPriceStr(String(initPrice));
       setPriceError(null);
-      setCondition(initialReturn.condition || "resellable");
+      setCondition(initialReturn.condition === "resellable" ? "resellable" : "expired");
       setReason(initialReturn.reason || "");
       setStep("enter_details");
     } else if (visible && !initialReturn) {
@@ -118,7 +118,7 @@ export const MarketReturnModal: React.FC<MarketReturnModalProps> = ({
       setQuantity(1);
       setReturnPriceStr("");
       setPriceError(null);
-      setCondition("resellable");
+      setCondition("expired");
       setReason("");
       setStep("select_product");
     }
@@ -349,50 +349,14 @@ export const MarketReturnModal: React.FC<MarketReturnModalProps> = ({
                 <Text style={[styles.sectionLabel, { color: theme.textSecondary }]}>RETURN CONDITION</Text>
                 <View style={styles.conditionRow}>
                   <Pressable
-                    onPress={() => setCondition("resellable")}
-                    style={[
-                      styles.conditionChip,
-                      { backgroundColor: theme.surface, borderColor: theme.border },
-                      condition === "resellable" && styles.conditionChipActiveResellable
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.conditionChipText,
-                        { color: theme.textPrimary },
-                        condition === "resellable" && styles.conditionChipTextActive
-                      ]}
-                    >
-                      Resellable
-                    </Text>
-                  </Pressable>
-
-                  <Pressable
-                    onPress={() => setCondition("damaged")}
-                    style={[
-                      styles.conditionChip,
-                      { backgroundColor: theme.surface, borderColor: theme.border },
-                      condition === "damaged" && styles.conditionChipActiveDamaged
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.conditionChipText,
-                        { color: theme.textPrimary },
-                        condition === "damaged" && styles.conditionChipTextActive
-                      ]}
-                    >
-                      Damaged
-                    </Text>
-                  </Pressable>
-
-                  <Pressable
                     onPress={() => setCondition("expired")}
                     style={[
                       styles.conditionChip,
                       { backgroundColor: theme.surface, borderColor: theme.border },
                       condition === "expired" && styles.conditionChipActiveExpired
                     ]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: condition === "expired" }}
                   >
                     <Text
                       style={[
@@ -400,17 +364,38 @@ export const MarketReturnModal: React.FC<MarketReturnModalProps> = ({
                         { color: theme.textPrimary },
                         condition === "expired" && styles.conditionChipTextActive
                       ]}
+                      maxFontSizeMultiplier={1.2}
                     >
                       Expired
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => setCondition("resellable")}
+                    style={[
+                      styles.conditionChip,
+                      { backgroundColor: theme.surface, borderColor: theme.border },
+                      condition === "resellable" && styles.conditionChipActiveResellable
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: condition === "resellable" }}
+                  >
+                    <Text
+                      style={[
+                        styles.conditionChipText,
+                        { color: theme.textPrimary },
+                        condition === "resellable" && styles.conditionChipTextActive
+                      ]}
+                      maxFontSizeMultiplier={1.2}
+                    >
+                      Resellable
                     </Text>
                   </Pressable>
                 </View>
                 <Text style={[styles.conditionSubtext, { color: theme.textMuted }]}>
                   {condition === "resellable"
                     ? "Resellable returns will enter warehouse inspection before stock restoration."
-                    : condition === "damaged"
-                    ? "Damaged returns will be credited but excluded from warehouse sellable inventory."
-                    : "Expired goods will be routed for manufacturer recall / credit."}
+                    : "Expired returns are queued for supplier return dispatch and will not be restocked."}
                 </Text>
               </View>
 
@@ -471,7 +456,7 @@ export const MarketReturnModal: React.FC<MarketReturnModalProps> = ({
                 <TextInput
                   value={reason}
                   onChangeText={setReason}
-                  placeholder="e.g. Overstocked, seal damaged, customer request..."
+                  placeholder="e.g. Past expiry date, overstocked, customer request..."
                   placeholderTextColor={theme.textMuted}
                   style={[styles.reasonInput, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.textPrimary }]}
                   multiline={true}

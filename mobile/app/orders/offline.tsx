@@ -225,12 +225,22 @@ export default function OfflineOrdersScreen() {
           `Central Server Order No: ${res.order.orderNo}\n\nWarehouse stock has been reserved for route fulfillment.`,
           [
             {
-              text: "OK",
+              text: "Stay Here",
+              style: "cancel",
               onPress: () => {
                 setReviewModalVisible(false);
                 setSelectedDraftForReview(null);
                 setReviewResult(null);
                 loadDrafts();
+              }
+            },
+            {
+              text: "View Van Orders",
+              onPress: () => {
+                setReviewModalVisible(false);
+                setSelectedDraftForReview(null);
+                setReviewResult(null);
+                router.replace({ pathname: "/(tabs)/sales", params: { tab: "orders" } } as any);
               }
             }
           ]

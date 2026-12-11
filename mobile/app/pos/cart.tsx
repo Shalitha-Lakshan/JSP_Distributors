@@ -13,7 +13,7 @@ import {
   View
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -64,6 +64,7 @@ const formatLKR = (val?: number) =>
 
 export default function CartScreen() {
   const router = useRouter();
+  const { mode } = useLocalSearchParams<{ mode?: string }>();
   const queryClient = useQueryClient();
   const { activeTrip } = useTripStore();
   const insets = useSafeAreaInsets();
@@ -113,6 +114,15 @@ export default function CartScreen() {
     validateCheckout,
     syncProductStock
   } = useCartStore();
+
+  // Always default to Book Van Order when cart opens (unless explicitly passed ?mode=sale)
+  useEffect(() => {
+    if (mode === "sale") {
+      setTransactionMode("sale");
+    } else {
+      setTransactionMode("order");
+    }
+  }, [mode, setTransactionMode]);
 
   // If offline, lock to Van Order mode
   useEffect(() => {
@@ -288,7 +298,7 @@ export default function CartScreen() {
                     <Text style={styles.returnCodeText}>{ret.itemCode}</Text>
                   </View>
                   <Badge
-                    label={(ret.condition || "resellable").toUpperCase()}
+                    label={(ret.condition || "expired").toUpperCase()}
                     variant={
                       ret.condition === "resellable"
                         ? "leaf"
@@ -354,6 +364,20 @@ export default function CartScreen() {
   const projectedCreditDue = isSaleMode ? dueAmount : netTotal;
   const isCreditOverLimit =
     hasCustomer && customerCreditLimit > 0 && projectedCreditDue > availableCredit;
+
+  const checkoutButtonTitle = isSubmitting
+    ? "Processing..."
+    : isOfflineMode
+    ? editingDraftId
+      ? `Update Offline Van Order (${formatLKR(netTotal)})`
+      : `Save Offline Van Order (${formatLKR(netTotal)})`
+    : hasStockWarning()
+    ? "Stock Unavailable - Adjust Cart"
+    : hasPricingWarning()
+    ? "FIFO Pricing Unavailable"
+    : isSaleMode
+    ? `Confirm Direct Sale (${formatLKR(netTotal)})`
+    : `Book Van Order (${formatLKR(netTotal)})`;
 
   // Sale Mutation
   const saleMutation = useMutation({
@@ -428,7 +452,11 @@ export default function CartScreen() {
           "Request Timed Out",
           "The server took too long to respond. The sale may or may not have been created. Check Sales History before retrying to prevent duplicate invoices.",
           [
-            { text: "Check Sales History", onPress: () => router.push("/(tabs)/sales" as any) },
+            {
+              text: "Check Sales History",
+              onPress: () =>
+                router.push({ pathname: "/(tabs)/sales", params: { tab: "invoices" } } as any)
+            },
             { text: "Stay Here", style: "cancel" }
           ]
         );
@@ -608,7 +636,7 @@ export default function CartScreen() {
             {
               text: "View Offline Orders",
               style: "default",
-              onPress: () => router.push("/orders/offline" as any)
+              onPress: () => router.replace("/orders/offline" as any)
             }
           ]
         );
@@ -722,12 +750,12 @@ export default function CartScreen() {
 
       // Confirmation Prompt
       Alert.alert(
-        "Confirm Sale",
-        `Issue POS invoice for ${formatLKR(netTotal)} via ${paymentMethod.toUpperCase()}? Server will verify stock and issue invoice.`,
+        "Confirm Direct Sale",
+        `Issue instant POS invoice for ${formatLKR(netTotal)} via ${paymentMethod.toUpperCase()}? This will deduct stock immediately and generate an invoice.`,
         [
           { text: "Review", style: "cancel" },
           {
-            text: "Confirm Sale",
+            text: "Confirm Direct Sale",
             style: "default",
             onPress: () => {
               setIsSubmitting(true);
@@ -833,8 +861,24 @@ export default function CartScreen() {
           )}
         </View>
 
-        {/* Mode Selector (Sale vs Order) */}
+        {/* Mode Selector (Book Van Order default vs optional Direct POS Sale) */}
         <View style={styles.modeSection}>
+          <Pressable
+            onPress={() => setTransactionMode("order")}
+            style={[styles.modeTab, !isSaleMode && styles.modeTabActive]}
+            accessibilityRole="button"
+            accessibilityState={{ selected: !isSaleMode }}
+          >
+            <FileText size={16} color={!isSaleMode ? Colors.leaf : Colors.textMuted} style={{ marginRight: 6 }} />
+            <Text
+              style={[styles.modeTabText, !isSaleMode && styles.modeTabTextActive]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+            >
+              {isOfflineMode ? "Van Order Draft" : "Book Van Order"}
+            </Text>
+          </Pressable>
+
           <Pressable
             onPress={() => {
               if (isOfflineMode) {
@@ -852,26 +896,32 @@ export default function CartScreen() {
             }}
             style={[
               styles.modeTab,
-              isSaleMode && styles.modeTabActive,
+              isSaleMode && styles.modeTabActiveSale,
               isOfflineMode && { opacity: 0.5 }
             ]}
+            accessibilityRole="button"
+            accessibilityState={{ selected: isSaleMode, disabled: isOfflineMode }}
           >
-            <Store size={16} color={isSaleMode ? Colors.leaf : Colors.textMuted} style={{ marginRight: 6 }} />
-            <Text style={[styles.modeTabText, isSaleMode && styles.modeTabTextActive]}>
+            <Store size={16} color={isSaleMode ? Colors.clay : Colors.textMuted} style={{ marginRight: 6 }} />
+            <Text
+              style={[styles.modeTabText, isSaleMode && styles.modeTabTextActiveClay]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+            >
               Direct POS Sale
             </Text>
           </Pressable>
-
-          <Pressable
-            onPress={() => setTransactionMode("order")}
-            style={[styles.modeTab, !isSaleMode && styles.modeTabActive]}
-          >
-            <FileText size={16} color={!isSaleMode ? Colors.clay : Colors.textMuted} style={{ marginRight: 6 }} />
-            <Text style={[styles.modeTabText, !isSaleMode && styles.modeTabTextActiveClay]}>
-              {isOfflineMode ? "Van Order Draft" : "Book Van Order"}
-            </Text>
-          </Pressable>
         </View>
+
+        {/* Direct POS Sale Safety Warning Banner */}
+        {isSaleMode && (
+          <View style={styles.directSaleWarning}>
+            <AlertTriangle size={15} color="#b45309" style={{ marginRight: 8, flexShrink: 0 }} />
+            <Text style={styles.directSaleWarningText}>
+              Direct POS Sale deducts van stock immediately and generates an instant invoice.
+            </Text>
+          </View>
+        )}
 
         {/* Active Trip Notice */}
         {!activeTrip && (
@@ -1239,21 +1289,7 @@ export default function CartScreen() {
                     <Text style={styles.footerTotalAmount}>{formatLKR(netTotal)}</Text>
                   </View>
                   <Button
-                    title={
-                      isSubmitting
-                        ? "Processing..."
-                        : isOfflineMode
-                        ? editingDraftId
-                          ? `Update Offline Draft (${formatLKR(netTotal)})`
-                          : `Save Offline Draft (${formatLKR(netTotal)})`
-                        : hasStockWarning()
-                        ? "Stock Unavailable - Adjust Cart"
-                        : hasPricingWarning()
-                        ? "FIFO Pricing Unavailable"
-                        : isSaleMode
-                        ? `Confirm Sale (${formatLKR(netTotal)})`
-                        : `Book Order (${items.length} items)`
-                    }
+                    title={checkoutButtonTitle}
                     variant="primary"
                     size="lg"
                     disabled={
@@ -1605,21 +1641,7 @@ export default function CartScreen() {
             </View>
 
             <Button
-              title={
-                isSubmitting
-                  ? "Processing..."
-                  : isOfflineMode
-                  ? editingDraftId
-                    ? `Update Offline Draft (${formatLKR(netTotal)})`
-                    : `Save Offline Draft (${formatLKR(netTotal)})`
-                  : hasStockWarning()
-                  ? "Stock Unavailable - Adjust Cart"
-                  : hasPricingWarning()
-                  ? "FIFO Pricing Unavailable"
-                  : isSaleMode
-                  ? `Confirm Sale (${formatLKR(netTotal)})`
-                  : `Book Order (${items.length} items)`
-              }
+              title={checkoutButtonTitle}
               variant="primary"
               size="lg"
               disabled={
@@ -1671,9 +1693,10 @@ export default function CartScreen() {
           sale={confirmedSale}
           order={confirmedOrder}
           onClose={() => {
+            const targetTab = confirmedSale ? "invoices" : "orders";
             setConfirmedSale(null);
             setConfirmedOrder(null);
-            router.replace("/(tabs)/sales" as any);
+            router.replace({ pathname: "/(tabs)/sales", params: { tab: targetTab } } as any);
           }}
         />
       </KeyboardAvoidingView>
@@ -1758,6 +1781,10 @@ const styles = StyleSheet.create({
     backgroundColor: "#f0fdf4",
     borderColor: Colors.leaf
   },
+  modeTabActiveSale: {
+    backgroundColor: "#fffbeb",
+    borderColor: Colors.clay
+  },
   modeTabText: {
     fontSize: Typography.xs,
     fontWeight: "700",
@@ -1768,6 +1795,22 @@ const styles = StyleSheet.create({
   },
   modeTabTextActiveClay: {
     color: Colors.clay
+  },
+  directSaleWarning: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#fffbeb",
+    paddingHorizontal: Spacing.base,
+    paddingVertical: Spacing.xs + 2,
+    borderBottomWidth: 1,
+    borderBottomColor: "#fde68a"
+  },
+  directSaleWarningText: {
+    flex: 1,
+    fontSize: Typography.xs,
+    color: "#92400e",
+    fontWeight: "600",
+    lineHeight: 16
   },
   tripAlert: {
     flexDirection: "row",
