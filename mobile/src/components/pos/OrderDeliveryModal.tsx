@@ -260,7 +260,7 @@ export const OrderDeliveryModal: React.FC<OrderDeliveryModalProps> = ({
           quantity: qty,
           returnPrice: price,
           returnTotal: Math.round(qty * price * 100) / 100,
-          condition: r.condition || "resellable",
+          condition: r.condition || "expired",
           reason: r.reason || "",
           returnId: r.returnId,
           collectionStatus: "collected",
@@ -558,7 +558,7 @@ export const OrderDeliveryModal: React.FC<OrderDeliveryModalProps> = ({
                               <Text style={styles.returnCodeText}>{ret.itemCode}</Text>
                             </View>
                             <Badge
-                              label={(ret.condition || "resellable").toUpperCase()}
+                              label={(ret.condition || "expired").toUpperCase()}
                               variant={
                                 ret.condition === "resellable"
                                   ? "leaf"

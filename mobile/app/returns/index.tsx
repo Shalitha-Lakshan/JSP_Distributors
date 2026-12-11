@@ -175,7 +175,7 @@ export default function ReturnsScreen() {
         itemName: item.itemName,
         quantity: 0,
         returnPrice: defaultPrice,
-        condition: "resellable",
+        condition: "expired",
         reason: ""
       };
       initialPriceStrings[item.itemCode] = String(defaultPrice);
@@ -730,7 +730,7 @@ export default function ReturnsScreen() {
                   const draft = itemDrafts[item.itemCode] || {
                     quantity: 0,
                     returnPrice: maxAllowedPrice,
-                    condition: "resellable" as ReturnCondition,
+                    condition: "expired" as ReturnCondition,
                     reason: ""
                   };
 
@@ -822,7 +822,7 @@ export default function ReturnsScreen() {
 
                           <Text style={styles.configLabel}>Return Condition:</Text>
                           <View style={styles.conditionPillsRow}>
-                            {(["resellable", "damaged", "expired"] as ReturnCondition[]).map(
+                            {(["expired", "resellable"] as ReturnCondition[]).map(
                               (cond) => {
                                 const isCondSelected = draft.condition === cond;
                                 return (
@@ -831,33 +831,36 @@ export default function ReturnsScreen() {
                                     style={[
                                       styles.conditionPill,
                                       isCondSelected && styles.conditionPillSelected,
-                                      cond === "damaged" && isCondSelected && { backgroundColor: "#f59e0b", borderColor: "#f59e0b" },
                                       cond === "expired" && isCondSelected && { backgroundColor: "#ef4444", borderColor: "#ef4444" }
                                     ]}
                                     onPress={() => handleConditionChange(item.itemCode, cond)}
+                                    accessibilityRole="button"
+                                    accessibilityState={{ selected: isCondSelected }}
                                   >
                                     <Text
                                       style={[
                                         styles.conditionPillText,
                                         isCondSelected && styles.conditionPillTextSelected
                                       ]}
+                                      maxFontSizeMultiplier={1.2}
                                     >
-                                      {cond === "resellable"
-                                        ? "Resellable"
-                                        : cond === "damaged"
-                                        ? "Damaged"
-                                        : "Expired"}
+                                      {cond === "expired" ? "Expired" : "Resellable"}
                                     </Text>
                                   </TouchableOpacity>
                                 );
                               }
                             )}
                           </View>
+                          <Text style={styles.conditionHelperText}>
+                            {draft.condition === "resellable"
+                              ? "Resellable returns will enter warehouse inspection before stock restoration."
+                              : "Expired returns are queued for supplier return dispatch and will not be restocked."}
+                          </Text>
 
                           <Text style={styles.configLabel}>Reason (Optional):</Text>
                           <TextInput
                             style={styles.reasonInput}
-                            placeholder="e.g. Broken seal, customer ordered excess, near expiry..."
+                            placeholder="e.g. Past expiry date, customer ordered excess..."
                             placeholderTextColor={Colors.textMuted}
                             value={draft.reason}
                             onChangeText={(text) =>
@@ -913,7 +916,7 @@ export default function ReturnsScreen() {
                 {summaryTotals.nonResellableUnits > 0 && (
                   <View style={styles.summaryRow}>
                     <Text style={styles.summarySubLabel}>
-                      • Damaged/Expired (Held for supplier):
+                      • Expired (Queued for supplier dispatch):
                     </Text>
                     <Text style={styles.summarySubValue}>
                       {summaryTotals.nonResellableUnits} units ({formatCurrency(summaryTotals.nonResellableValue)})
@@ -1565,10 +1568,12 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.sm
   },
   conditionPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: BorderRadius.full,
-    borderWidth: 1,
+    flex: 1,
+    alignItems: "center",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1.5,
     borderColor: Colors.border,
     backgroundColor: Colors.surface
   },
@@ -1584,6 +1589,12 @@ const styles = StyleSheet.create({
   conditionPillTextSelected: {
     color: "#ffffff",
     fontWeight: "700"
+  },
+  conditionHelperText: {
+    fontSize: Typography.xs - 1,
+    color: Colors.textMuted,
+    marginBottom: Spacing.sm,
+    lineHeight: 16
   },
   reasonInput: {
     backgroundColor: Colors.surface,

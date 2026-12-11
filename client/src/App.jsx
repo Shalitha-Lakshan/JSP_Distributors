@@ -9,6 +9,7 @@ import PosPage from "./pages/PosPage";
 import ProductsPage from "./pages/ProductsPage";
 import StockAddPage from "./pages/StockAddPage";
 import StockBatchesPage from "./pages/StockBatchesPage";
+import StockOrdersPage from "./pages/StockOrdersPage";
 import CustomersPage from "./pages/CustomersPage";
 import CustomerLedgerPage from "./pages/CustomerLedgerPage";
 import PaymentsPage from "./pages/PaymentsPage";
@@ -19,6 +20,7 @@ import ReportsPage from "./pages/ReportsPage";
 import ReturnsPage from "./pages/ReturnsPage";
 import UsersPage from "./pages/UsersPage";
 import TripManagementPage from "./pages/TripManagementPage";
+import NotFoundPage from "./pages/NotFoundPage";
 import ProtectedRoute from "./components/ProtectedRoute";
 
 const App = () => (
@@ -39,6 +41,14 @@ const App = () => (
       <Route path="/products" element={<ProductsPage />} />
       <Route path="/stock/add" element={<StockAddPage />} />
       <Route path="/stock/batches" element={<StockBatchesPage />} />
+      <Route
+        path="/stock/orders"
+        element={
+          <ProtectedRoute allowedRoles={["admin", "manager"]}>
+            <StockOrdersPage />
+          </ProtectedRoute>
+        }
+      />
       <Route path="/customers" element={<CustomersPage />} />
       <Route path="/customers/:id/ledger" element={<CustomerLedgerPage />} />
       <Route path="/payments" element={<PaymentsPage />} />
@@ -64,6 +74,7 @@ const App = () => (
         }
       />
     </Route>
+    <Route path="*" element={<NotFoundPage />} />
   </Routes>
 );
 

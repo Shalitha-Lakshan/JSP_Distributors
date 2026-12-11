@@ -17,6 +17,7 @@ import {
 } from "recharts";
 import api from "../api/client";
 import ForceEndTripModal from "../components/ForceEndTripModal";
+import TodayActionChecklist from "../components/TodayActionChecklist";
 
 const formatCurrency = (value) => `Rs. ${Number(value || 0).toLocaleString("en-LK")}`;
 const formatNumber = (value) => Number(value || 0).toLocaleString("en-LK");
@@ -277,6 +278,9 @@ const ManagerDashboardPage = () => {
           <p className="font-semibold">{actionMessage}</p>
         </div>
       )}
+
+      {/* ── TODAY'S ACTION CHECKLIST (අද කළ යුතු වැඩ) ────────────────────────── */}
+      <TodayActionChecklist showUserApprovals={false} />
       <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-5">
         
         {/* Metric 1: Total Sales Value */}
@@ -284,11 +288,11 @@ const ManagerDashboardPage = () => {
           <div className="absolute top-4 right-4 p-2 bg-indigo-50 rounded-xl text-indigo-600">
             {Icons.sales}
           </div>
-          <span className="text-[10px] font-bold text-ink/40 uppercase tracking-wider block">Total Sales Value</span>
+          <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider block">Total Sales Value</span>
           <span className="text-xl font-black text-ink block mt-3 leading-none">
             {formatCurrency(tripMetrics.sales)}
           </span>
-          <p className="text-[10px] text-ink/50 mt-3.5 leading-tight font-medium">
+          <p className="text-xs text-slate-600 dark:text-slate-300 mt-3.5 leading-snug font-medium">
             Net invoiced & delivered on route dispatches.
           </p>
         </div>
@@ -298,11 +302,11 @@ const ManagerDashboardPage = () => {
           <div className="absolute top-4 right-4 p-2 bg-emerald-50 rounded-xl text-emerald-600">
             {Icons.cash}
           </div>
-          <span className="text-[10px] font-bold text-ink/40 uppercase tracking-wider block">Total Cash Collected</span>
+          <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider block">Total Cash Collected</span>
           <span className="text-xl font-black text-emerald-800 block mt-3 leading-none">
             {formatCurrency(tripMetrics.cash)}
           </span>
-          <p className="text-[10px] text-ink/50 mt-3.5 leading-tight font-medium">
+          <p className="text-xs text-slate-600 dark:text-slate-300 mt-3.5 leading-snug font-medium">
             Liquids / cheques brought to warehouse safe.
           </p>
         </div>
@@ -312,11 +316,11 @@ const ManagerDashboardPage = () => {
           <div className="absolute top-4 right-4 p-2 bg-orange-50 rounded-xl text-clay">
             {Icons.pending}
           </div>
-          <span className="text-[10px] font-bold text-ink/40 uppercase tracking-wider block">Total Pending Payments</span>
+          <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider block">Total Pending Payments</span>
           <span className="text-xl font-black text-clay block mt-3 leading-none">
             {formatCurrency(tripMetrics.pending)}
           </span>
-          <p className="text-[10px] text-ink/50 mt-3.5 leading-tight font-medium">
+          <p className="text-xs text-slate-600 dark:text-slate-300 mt-3.5 leading-snug font-medium">
             Unrecovered market debt created in this bounds.
           </p>
         </div>
@@ -326,11 +330,11 @@ const ManagerDashboardPage = () => {
           <div className="absolute top-4 right-4 p-2 bg-red-50 rounded-xl text-red-600">
             {Icons.expenses}
           </div>
-          <span className="text-[10px] font-bold text-ink/40 uppercase tracking-wider block">Total Expenses</span>
+          <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider block">Total Expenses</span>
           <span className="text-xl font-black text-red-600 block mt-3 leading-none">
             {formatCurrency(tripMetrics.expenses)}
           </span>
-          <p className="text-[10px] text-ink/50 mt-3.5 leading-tight font-medium">
+          <p className="text-xs text-slate-600 dark:text-slate-300 mt-3.5 leading-snug font-medium">
             Reps battas, meals, fuel, and repairs logbook.
           </p>
         </div>
@@ -348,8 +352,8 @@ const ManagerDashboardPage = () => {
           }`}>
             {Icons.netCash}
           </div>
-          <span className={`text-[10px] font-bold uppercase tracking-wider block ${
-            tripMetrics.netCash >= 0 ? "text-emerald-100" : "text-rose-100"
+          <span className={`text-xs font-bold uppercase tracking-wider block ${
+            tripMetrics.netCash >= 0 ? "text-emerald-50" : "text-rose-50"
           }`}>
             Net Cash Remaining
           </span>
@@ -377,7 +381,7 @@ const ManagerDashboardPage = () => {
         {/* Margin Tracker */}
         <div className="rounded-xl border border-slatewash/50 bg-white p-4 flex items-center justify-between shadow-sm">
           <div>
-            <span className="text-[10px] font-bold text-ink/40 uppercase block">Profitability</span>
+            <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase block">Profitability</span>
             <span className="text-lg font-bold text-leaf block mt-1">{formatCurrency(secondaryStats.profit)}</span>
           </div>
           <span className="rounded-lg bg-leaf/10 px-2.5 py-1 text-xs font-bold text-leaf">
@@ -388,7 +392,7 @@ const ManagerDashboardPage = () => {
         {/* Returns Index */}
         <div className="rounded-xl border border-slatewash/50 bg-white p-4 flex items-center justify-between shadow-sm">
           <div>
-            <span className="text-[10px] font-bold text-ink/40 uppercase block">Returns Index</span>
+            <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase block">Returns Index</span>
             <span className="text-lg font-bold text-red-600 block mt-1">{formatCurrency(secondaryStats.returns)}</span>
           </div>
           <span className={`rounded-lg px-2.5 py-1 text-xs font-bold ${
@@ -401,7 +405,7 @@ const ManagerDashboardPage = () => {
         {/* Global Customer Risk */}
         <div className="rounded-xl border border-slatewash/50 bg-white p-4 flex items-center justify-between shadow-sm">
           <div>
-            <span className="text-[10px] font-bold text-ink/40 uppercase block">Total Outstanding Debt</span>
+            <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase block">Total Outstanding Debt</span>
             <span className="text-lg font-bold text-indigo-700 block mt-1">{formatCurrency(secondaryStats.outstanding)}</span>
           </div>
           <Link to="/customers" className="text-xs font-bold text-indigo-600 hover:underline">
@@ -412,7 +416,7 @@ const ManagerDashboardPage = () => {
         {/* Trip Count */}
         <div className="rounded-xl border border-slatewash/50 bg-white p-4 flex items-center justify-between shadow-sm">
           <div>
-            <span className="text-[10px] font-bold text-ink/40 uppercase block">Total Filtered Trips</span>
+            <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase block">Total Filtered Trips</span>
             <span className="text-lg font-bold text-ink block mt-1">{dashboard.activeTripsCount + dashboard.pendingAuditsCount} Sessions</span>
           </div>
           <span className="rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-600">
@@ -502,7 +506,7 @@ const ManagerDashboardPage = () => {
                   </ResponsiveContainer>
                 </div>
                 <div className="space-y-3">
-                  <h4 className="text-xs font-bold text-ink/40 uppercase tracking-wider border-b border-slatewash pb-2">Collections breakdown</h4>
+                  <h4 className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider border-b border-slatewash pb-2">Collections breakdown</h4>
                   {paymentMixPieData.map((item) => (
                     <div key={item.name} className="flex items-center justify-between text-xs">
                       <div className="flex items-center gap-2">
@@ -521,7 +525,7 @@ const ManagerDashboardPage = () => {
 
             {activeChartTab === "leaderboard" && (
               <div className="h-full overflow-y-auto space-y-3.5 pr-2">
-                <h4 className="text-xs font-bold text-ink/40 uppercase tracking-wider border-b border-slatewash pb-2">Top Performing Field Reps (Active Timeframe)</h4>
+                <h4 className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider border-b border-slatewash pb-2">Top Performing Field Reps (Active Timeframe)</h4>
                 {leaderboardData.map((rep, idx) => (
                   <div key={rep.name} className="flex items-center justify-between rounded-xl border border-slatewash/50 p-3 bg-slatewash/10 hover:bg-slatewash/20 transition duration-150">
                     <div className="flex items-center gap-3">
@@ -564,7 +568,7 @@ const ManagerDashboardPage = () => {
 
             {/* Active Trips list */}
             <div className="space-y-3.5 max-h-[300px] overflow-y-auto pr-1">
-              <h4 className="text-[10px] font-bold text-ink/40 uppercase tracking-wider">Active reps in field ({dashboard.activeTripsCount})</h4>
+              <h4 className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Active reps in field ({dashboard.activeTripsCount})</h4>
               
               {dashboard.activeTrips?.map((trip) => (
                 <div key={trip._id || trip.tripNo} className="rounded-xl border border-slatewash p-3.5 bg-slatewash/5 relative overflow-hidden">
@@ -672,7 +676,7 @@ const ManagerDashboardPage = () => {
             
             {/* Capital Valuation Card */}
             <div className="rounded-2xl border border-slatewash/60 bg-slatewash/10 p-4 relative overflow-hidden">
-              <span className="text-[9px] font-bold text-ink/40 uppercase tracking-widest block">Total Asset Valuation</span>
+              <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-widest block">Total Asset Valuation</span>
               <span className="text-2xl font-black text-ink mt-2 block leading-none">
                 {formatCurrency(secondaryStats.stockBillingValue)}
               </span>
@@ -686,7 +690,7 @@ const ManagerDashboardPage = () => {
 
             {/* Expiry Risk Exposure Timeline */}
             <div className="rounded-2xl border border-slatewash/60 bg-slatewash/10 p-4 space-y-3.5">
-              <span className="text-[9px] font-bold text-ink/40 uppercase tracking-widest block">Expiration Exposure Timeline</span>
+              <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-widest block">Expiration Exposure Timeline</span>
               
               <div className="space-y-2.5">
                 <div>
@@ -856,7 +860,7 @@ const ManagerDashboardPage = () => {
         <div className="overflow-x-auto">
           {activeTab === "sales" && (
             <table className="min-w-full text-left text-xs">
-              <thead className="text-[10px] uppercase text-ink/40 tracking-wider font-bold border-b border-slatewash">
+              <thead className="text-xs uppercase text-slate-600 dark:text-slate-300 tracking-wider font-bold border-b border-slatewash">
                 <tr>
                   <th className="pb-3 pr-4">Invoice No</th>
                   <th className="pb-3 pr-4">Customer</th>
@@ -892,7 +896,7 @@ const ManagerDashboardPage = () => {
 
           {activeTab === "payments" && (
             <table className="min-w-full text-left text-xs">
-              <thead className="text-[10px] uppercase text-ink/40 tracking-wider font-bold border-b border-slatewash">
+              <thead className="text-xs uppercase text-slate-600 dark:text-slate-300 tracking-wider font-bold border-b border-slatewash">
                 <tr>
                   <th className="pb-3 pr-4">Payment No</th>
                   <th className="pb-3 pr-4">Customer</th>
@@ -926,7 +930,7 @@ const ManagerDashboardPage = () => {
 
           {activeTab === "returns" && (
             <table className="min-w-full text-left text-xs">
-              <thead className="text-[10px] uppercase text-ink/40 tracking-wider font-bold border-b border-slatewash">
+              <thead className="text-xs uppercase text-slate-600 dark:text-slate-300 tracking-wider font-bold border-b border-slatewash">
                 <tr>
                   <th className="pb-3 pr-4">Return No</th>
                   <th className="pb-3 pr-4">Customer</th>

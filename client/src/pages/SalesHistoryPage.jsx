@@ -90,7 +90,7 @@ const SalesHistoryPage = () => {
     itemName: "",
     quantity: "",
     returnPrice: "",
-    condition: "resellable",
+    condition: "expired",
     originalInvoiceNo: "",
     reason: ""
   });
@@ -319,7 +319,7 @@ const SalesHistoryPage = () => {
       itemName: "",
       quantity: "",
       returnPrice: "",
-      condition: "resellable",
+      condition: "expired",
       originalInvoiceNo: "",
       reason: ""
     });
@@ -623,7 +623,7 @@ const SalesHistoryPage = () => {
       itemName: "",
       quantity: "",
       returnPrice: "",
-      condition: "resellable",
+      condition: "expired",
       originalInvoiceNo: "",
       reason: ""
     });
@@ -2019,7 +2019,7 @@ const SalesHistoryPage = () => {
                             itemName: "",
                             quantity: "",
                             returnPrice: "",
-                            condition: "resellable",
+                            condition: "expired",
                             originalInvoiceNo: "",
                             reason: ""
                           });
@@ -2085,10 +2085,14 @@ const SalesHistoryPage = () => {
                         value={returnForm.condition}
                         onChange={handleReturnChange}
                       >
-                        <option value="resellable">Resellable</option>
-                        <option value="damaged">Damaged</option>
                         <option value="expired">Expired</option>
+                        <option value="resellable">Resellable</option>
                       </select>
+                      <p className="text-xs text-ink/60">
+                        {returnForm.condition === "resellable"
+                          ? "Resellable returns will enter warehouse inspection before stock restoration."
+                          : "Expired returns are queued for supplier return dispatch and will not be restocked."}
+                      </p>
                       <input
                         className="rounded-lg border border-slatewash px-3 py-3 text-base"
                         name="originalInvoiceNo"
@@ -2320,7 +2324,7 @@ const SalesHistoryPage = () => {
                             itemName: "",
                             quantity: "",
                             returnPrice: "",
-                            condition: "resellable",
+                            condition: "expired",
                             originalInvoiceNo: "",
                             reason: ""
                           });
@@ -2386,10 +2390,14 @@ const SalesHistoryPage = () => {
                         value={returnForm.condition}
                         onChange={handleReturnChange}
                       >
-                        <option value="resellable">Resellable</option>
-                        <option value="damaged">Damaged</option>
                         <option value="expired">Expired</option>
+                        <option value="resellable">Resellable</option>
                       </select>
+                      <p className="text-xs text-ink/60">
+                        {returnForm.condition === "resellable"
+                          ? "Resellable returns will enter warehouse inspection before stock restoration."
+                          : "Expired returns are queued for supplier return dispatch and will not be restocked."}
+                      </p>
                       <input
                         className="rounded-lg border border-slatewash px-3 py-3 text-base"
                         name="originalInvoiceNo"
@@ -2554,18 +2562,30 @@ const SalesHistoryPage = () => {
               </button>
             </div>
 
-            <div className="rounded-xl border border-clay/30 bg-clay/5 p-3 text-xs text-ink/80 leading-relaxed">
+            <div className="rounded-xl border border-clay/30 bg-clay/5 p-3.5 text-[13px] text-slate-700 dark:text-slate-200 leading-relaxed space-y-1.5">
               {cancelTarget.type === "sale" ? (
                 <>
-                  Cancelling this sale will restore exact FIFO batch quantities back to inventory,
-                  subtract any unpaid balance from the customer&apos;s credit balance, and mark the
-                  linked order as cancelled. Cancellation is blocked if linked returns have already
-                  been inspected, restocked, or dispatched.
+                  <div className="font-bold text-clay">
+                    What happens when you cancel this sale (මෙම බිල්පත අවලංගු කළ විට):
+                  </div>
+                  <p>
+                    • Exact sold quantities will be <strong>restored back into warehouse stock</strong> (FIFO batches).
+                  </p>
+                  <p>
+                    • Any unpaid credit due will be <strong>subtracted from the customer&apos;s balance</strong>.
+                  </p>
+                  <p className="text-[11px] text-ink/60">
+                    (Blocked automatically if linked returns were already inspected or dispatched to the company.)
+                  </p>
                 </>
               ) : (
                 <>
-                  Cancelling this pending order will release all reserved FIFO batch quantities back
-                  to available warehouse stock.
+                  <div className="font-bold text-clay">
+                    What happens when you cancel this order (ඇණවුම අවලංගු කළ විට):
+                  </div>
+                  <p>
+                    • All reserved stock for this pending order will be <strong>released back to available warehouse stock</strong> immediately.
+                  </p>
                 </>
               )}
             </div>

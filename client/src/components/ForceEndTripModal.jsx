@@ -85,10 +85,16 @@ const ForceEndTripModal = ({ trip, onClose, onSuccess }) => {
             <span className="inline-flex items-center rounded-full bg-red-50 border border-red-200 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-red-700">
               Manager / Admin Override
             </span>
-            <h3 className="mt-1.5 text-lg font-bold text-ink">Force End Active Trip</h3>
-            <p className="text-xs text-ink/60 mt-0.5">
+            <h3 className="mt-1.5 text-lg font-bold text-ink">
+              Force End Active Trip{" "}
+              <span className="text-[13px] font-semibold text-slate-700 dark:text-slate-200">
+                (ගමන් වාරය අවසන් කරන්න)
+              </span>
+            </h3>
+            <p className="text-[13px] text-slate-700 dark:text-slate-200 mt-1 leading-snug">
               Closes <span className="font-bold text-ink">{trip.tripNo}</span> on behalf of{" "}
-              <span className="font-semibold text-ink">{trip.rep?.name || "Sales Rep"}</span> ({trip.route}) and moves it to the Pending Audit queue.
+              <span className="font-semibold text-ink">{trip.rep?.name || "Sales Rep"}</span> ({trip.route}), moves it to the{" "}
+              <strong>Pending Audit</strong> queue, and lets the rep start a new trip immediately. No stock or customer balances are erased.
             </p>
           </div>
           <button

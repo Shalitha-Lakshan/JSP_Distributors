@@ -896,11 +896,17 @@ const PaymentsPage = () => {
                 </div>
               </div>
 
-              <div className="rounded-xl border border-clay/30 bg-clay/5 p-3 text-xs text-ink/80 leading-relaxed">
-                Marking this cheque as <strong>returned</strong> will add{" "}
-                <strong>{formatCurrency(bounceTarget.amount)}</strong> back to the customer&apos;s
-                outstanding balance and re-open the due amount on all allocated invoices. This
-                action cannot be undone.
+              <div className="rounded-xl border border-clay/30 bg-clay/5 p-3.5 text-[13px] text-slate-700 dark:text-slate-200 leading-relaxed space-y-1.5">
+                <div className="font-bold text-clay">
+                  What happens when you mark this cheque bounced (චෙක්පත ආපසු හැරුණු විට):
+                </div>
+                <p>
+                  • <strong>{formatCurrency(bounceTarget.amount)}</strong> will be{" "}
+                  <strong>added back to the customer&apos;s outstanding credit balance</strong>.
+                </p>
+                <p>
+                  • All allocated invoices will be <strong>re-opened as unpaid/partial</strong>. This action cannot be undone.
+                </p>
               </div>
 
               {bounceError && (

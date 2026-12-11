@@ -110,7 +110,7 @@ exports.getDispatchHistory = async (req, res) => {
  */
 exports.dispatchToSupplier = async (req, res) => {
   try {
-    const { supplierName, dispatchItems } = req.body;
+    const { supplierName, dispatchItems, transportRef, settlementNotes } = req.body;
 
     if (!supplierName) {
       return res.status(400).json({ message: "Supplier Name is required" });
@@ -199,13 +199,19 @@ exports.dispatchToSupplier = async (req, res) => {
     }
 
     // Create Supplier Return Record
+    const now = new Date();
+    const reportingMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
     const supplierReturnRecord = await SupplierReturn.create({
       supplierInvoiceNo,
       supplierName,
+      reportingMonth,
+      status: "dispatched",
       dispatchedBy: userId,
+      transportRef: transportRef ? String(transportRef).trim() : undefined,
+      settlementNotes: settlementNotes ? String(settlementNotes).trim() : undefined,
       items: itemsToSave,
       totalAmount,
-      dispatchedAt: new Date()
+      dispatchedAt: now
     });
 
     // Populate the cashier/user info for the response
@@ -1445,5 +1451,67 @@ exports.receiveReturnsAtWarehouse = async (req, res) => {
     });
   } catch (err) {
     return res.status(500).json({ message: err.message || "Failed to record warehouse handover" });
+  }
+};
+
+/**
+ * Update Supplier Return Statement status (Dispatched -> Acknowledged -> Settled / Credit Received).
+ * PATCH /api/returns/supplier-returns/:id/status
+ * Restricted to Manager / Admin.
+ */
+exports.updateSupplierReturnStatus = async (req, res) => {
+  try {
+    if (!["manager", "admin"].includes(req.user?.role)) {
+      return res.status(403).json({
+        message: "Only managers or admins can update supplier return statement statuses."
+      });
+    }
+
+    const { id } = req.params;
+    const { status, creditNoteRef, settlementNotes, transportRef } = req.body || {};
+
+    const allowedStatuses = ["dispatched", "partially_acknowledged", "acknowledged", "settled"];
+    if (!status || !allowedStatuses.includes(status)) {
+      return res.status(400).json({
+        message: `Invalid status. Allowed values: ${allowedStatuses.join(", ")}.`
+      });
+    }
+
+    const doc = await SupplierReturn.findById(id);
+    if (!doc) {
+      return res.status(404).json({ message: "Supplier return statement not found." });
+    }
+
+    if (doc.status === "settled" && status !== "settled") {
+      return res.status(400).json({
+        message: "This supplier return statement is already settled and cannot be reverted."
+      });
+    }
+
+    doc.status = status;
+    if ((status === "acknowledged" || status === "settled") && !doc.acknowledgedAt) {
+      doc.acknowledgedAt = new Date();
+    }
+    if (creditNoteRef !== undefined) {
+      doc.creditNoteRef = String(creditNoteRef).trim();
+    }
+    if (settlementNotes !== undefined) {
+      doc.settlementNotes = String(settlementNotes).trim();
+    }
+    if (transportRef !== undefined) {
+      doc.transportRef = String(transportRef).trim();
+    }
+
+    await doc.save();
+
+    const populated = await SupplierReturn.findById(doc._id).populate("dispatchedBy", "name");
+    return res.json({
+      message: `Supplier return statement ${doc.supplierInvoiceNo} updated to ${status}.`,
+      supplierReturn: populated
+    });
+  } catch (err) {
+    return res.status(500).json({
+      message: err.message || "Failed to update supplier return statement status."
+    });
   }
 };

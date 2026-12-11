@@ -203,25 +203,30 @@ const TripManagementPage = () => {
   return (
     <section className="space-y-6">
       {/* Header Panel */}
-      <div className="rounded-2xl bg-white/80 p-6 shadow border-l-4 border-ink">
+      <div className="rounded-2xl bg-white/90 dark:bg-slate-800/90 p-6 shadow border-l-4 border-ink dark:border-clay">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold text-ink">Trip Sessions</h1>
-            <p className="text-sm text-ink/60 mt-0.5">
+            <h1 className="text-2xl font-bold text-ink dark:text-slate-100">
+              Trip Sessions{" "}
+              <span className="text-base font-semibold text-slate-600 dark:text-slate-300">
+                (ගමන් වාර සහ මුදල් පරීක්ෂාව)
+              </span>
+            </h1>
+            <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
               {isManagerOrAdmin
-                ? "Reconcile Rep collections, check trip route audits, and track live session closures."
+                ? "Reconcile rep collections, review trip route audits, and verify cash & cheque closures."
                 : "Manage active route bookings, log field collections, and submit counts for audit."}
             </p>
           </div>
           {activeTrip && (
-            <div className="rounded-xl bg-leaf/10 border border-leaf/20 p-3 flex items-center gap-3">
-              <div className="p-2 bg-leaf/10 rounded-lg shrink-0">
+            <div className="rounded-xl bg-leaf/10 border border-leaf/25 p-3 flex items-center gap-3">
+              <div className="p-2 bg-leaf/15 rounded-lg shrink-0">
                 {SVGIcons.route}
               </div>
               <div>
-                <div className="text-[10px] font-bold text-leaf uppercase tracking-wider">Active Trip</div>
-                <div className="text-sm font-bold text-ink leading-tight">{activeTrip.tripNo}</div>
-                <div className="text-xs text-ink/60 truncate max-w-[150px]">{activeTrip.route}</div>
+                <div className="text-xs font-bold text-leaf uppercase tracking-wider">Active Trip</div>
+                <div className="text-sm font-bold text-ink dark:text-slate-100 leading-tight">{activeTrip.tripNo}</div>
+                <div className="text-xs text-slate-600 dark:text-slate-300 truncate max-w-[180px]">{activeTrip.route}</div>
               </div>
             </div>
           )}
@@ -245,7 +250,7 @@ const TripManagementPage = () => {
           Loading trip session details...
         </div>
       ) : (
-        <div className="grid gap-6 lg:grid-cols-[1.26fr_0.74fr]">
+        <div className="grid gap-6 lg:grid-cols-[1.35fr_0.65fr]">
           
           {/* Main Left Column (Active Trip / Selected Audit) */}
           <div className="space-y-6">
@@ -315,8 +320,8 @@ const TripManagementPage = () => {
                         {/* Expected Cash */}
                         <div className="rounded-xl border border-slatewash/60 bg-slatewash/20 p-4 border-l-4 border-leaf flex items-center justify-between">
                           <div>
-                            <span className="text-[10px] font-bold text-ink/40 uppercase tracking-wider block">Expected Cash</span>
-                            <span className="text-2xl font-extrabold text-ink block mt-1">
+                            <span className="text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider block">Expected Cash</span>
+                            <span className="text-2xl font-extrabold text-ink dark:text-slate-100 block mt-1 whitespace-nowrap">
                               {formatCurrency(activeTrip.expectedCollections?.cash)}
                             </span>
                           </div>
@@ -327,8 +332,8 @@ const TripManagementPage = () => {
                         {/* Expected Cheque */}
                         <div className="rounded-xl border border-slatewash/60 bg-slatewash/20 p-4 border-l-4 border-indigo-500 flex items-center justify-between">
                           <div>
-                            <span className="text-[10px] font-bold text-ink/40 uppercase tracking-wider block">Expected Cheque</span>
-                            <span className="text-2xl font-extrabold text-ink block mt-1">
+                            <span className="text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider block">Expected Cheque</span>
+                            <span className="text-2xl font-extrabold text-ink dark:text-slate-100 block mt-1 whitespace-nowrap">
                               {formatCurrency(activeTrip.expectedCollections?.cheque)}
                             </span>
                           </div>
@@ -380,7 +385,7 @@ const TripManagementPage = () => {
                       <div className="overflow-x-auto rounded-xl border border-slatewash">
                         <table className="w-full border-collapse text-left text-sm">
                           <thead>
-                            <tr className="bg-slatewash/50 text-[10px] font-bold uppercase tracking-wider text-ink/50 border-b border-slatewash">
+                            <tr className="bg-slate-100/90 dark:bg-slate-700/60 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 border-b border-slatewash dark:border-slate-700">
                               <th className="px-4 py-3">Order No</th>
                               <th className="px-4 py-3">Customer</th>
                               <th className="px-4 py-3">Total</th>
@@ -419,7 +424,7 @@ const TripManagementPage = () => {
                       <div className="overflow-x-auto rounded-xl border border-slatewash">
                         <table className="w-full border-collapse text-left text-sm">
                           <thead>
-                            <tr className="bg-slatewash/50 text-[10px] font-bold uppercase tracking-wider text-ink/50 border-b border-slatewash">
+                            <tr className="bg-slate-100/90 dark:bg-slate-700/60 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 border-b border-slatewash dark:border-slate-700">
                               <th className="px-4 py-3">Receipt No</th>
                               <th className="px-4 py-3">Customer</th>
                               <th className="px-4 py-3">Method</th>
@@ -453,12 +458,21 @@ const TripManagementPage = () => {
 
             {/* Read-Only Details Panel for Rep OR Auditing Panel for Manager */}
             {selectedTrip && (
-              <div className="rounded-2xl bg-white/90 p-6 shadow space-y-6 border border-slatewash/40">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slatewash pb-4">
+              <div className="rounded-2xl bg-white/95 dark:bg-slate-800/95 p-6 shadow space-y-6 border border-slatewash/60 dark:border-slate-700">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slatewash dark:border-slate-700 pb-4">
                   <div>
-                    <h2 className="text-lg font-bold text-ink">Trip Details: {selectedTrip.tripNo}</h2>
-                    <p className="text-xs text-ink/50 mt-0.5">
-                      Rep: <span className="font-semibold text-ink/80">{selectedTrip.rep?.name}</span> | Route: <span className="font-semibold text-ink/80">{selectedTrip.route}</span>
+                    <h2 className="text-lg font-extrabold text-ink dark:text-slate-100">
+                      Trip Details: {selectedTrip.tripNo}
+                    </h2>
+                    <p className="text-xs font-medium text-slate-600 dark:text-slate-300 mt-1">
+                      Rep:{" "}
+                      <span className="font-bold text-slate-900 dark:text-white">
+                        {selectedTrip.rep?.name || "-"}
+                      </span>{" "}
+                      | Route:{" "}
+                      <span className="font-bold text-slate-900 dark:text-white">
+                        {selectedTrip.route || "-"}
+                      </span>
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -466,14 +480,14 @@ const TripManagementPage = () => {
                       <button
                         type="button"
                         onClick={() => setForceEndTarget(selectedTrip)}
-                        className="rounded-lg bg-red-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-red-700 transition shadow-sm"
+                        className="rounded-lg bg-red-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-red-700 transition shadow-sm whitespace-nowrap"
                       >
                         Force End Trip
                       </button>
                     )}
                     <button
                       onClick={() => setSelectedTrip(null)}
-                      className="rounded-lg border border-slatewash px-4 py-2 text-xs font-semibold text-ink/75 hover:bg-slatewash hover:text-ink transition"
+                      className="rounded-lg border border-slatewash dark:border-slate-600 px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slatewash dark:hover:bg-slate-700 transition whitespace-nowrap"
                     >
                       Close
                     </button>
@@ -482,49 +496,80 @@ const TripManagementPage = () => {
 
                 {/* Force-Ended Metadata Notice */}
                 {selectedTrip.forceEndedAt && (
-                  <div className="rounded-xl border border-red-200 bg-red-50/70 p-4 text-xs space-y-1.5">
+                  <div className="rounded-xl border border-red-200 dark:border-red-800 bg-red-50/80 dark:bg-red-900/20 p-4 text-xs space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-bold uppercase tracking-wider text-[10px] text-red-700">
+                      <span className="font-bold uppercase tracking-wider text-xs text-red-700 dark:text-red-300">
                         Force-Ended by Manager / Admin
                       </span>
-                      <span className="text-[11px] font-medium text-red-700/80">
+                      <span className="text-xs font-medium text-red-700/90 dark:text-red-300">
                         {selectedTrip.forceEndedBy?.name ? `By ${selectedTrip.forceEndedBy.name} · ` : ""}
                         {formatDateTime(selectedTrip.forceEndedAt)}
                       </span>
                     </div>
                     {selectedTrip.forceEndReason && (
-                      <div className="text-ink font-semibold text-sm">
+                      <div className="text-ink dark:text-slate-100 font-semibold text-sm">
                         &ldquo;{selectedTrip.forceEndReason}&rdquo;
                       </div>
                     )}
                   </div>
                 )}
 
-                <div className="space-y-4">
-                  <h3 className="text-sm font-bold text-ink uppercase tracking-wider">Cash & Cheque Reconciliation</h3>
-                  <div className="overflow-x-auto rounded-xl border border-slatewash">
+                <div className="space-y-3">
+                  <div>
+                    <h3 className="text-sm font-extrabold text-ink dark:text-slate-100 uppercase tracking-wider">
+                      Cash &amp; Cheque Reconciliation
+                    </h3>
+                    <p className="text-xs font-medium text-slate-600 dark:text-slate-300 mt-0.5">
+                      මුදල් සහ චෙක්පත් සැසඳීම — Compare system expected amounts with physical handover counts.
+                    </p>
+                  </div>
+
+                  <div className="overflow-x-auto rounded-xl border border-slatewash dark:border-slate-700">
                     <table className="w-full border-collapse text-left text-sm">
                       <thead>
-                        <tr className="bg-slatewash/50 text-[10px] font-bold uppercase tracking-wider text-ink/50 border-b border-slatewash">
-                          <th className="px-4 py-3">Category</th>
-                          <th className="px-4 py-3">Expected (System)</th>
-                          <th className="px-4 py-3">Actual (Declared)</th>
-                          <th className="px-4 py-3">Variance</th>
+                        <tr className="bg-slate-100/90 dark:bg-slate-700/60 border-b border-slatewash dark:border-slate-700">
+                          <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                            Category
+                          </th>
+                          <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                            <div>Expected (System)</div>
+                            <div className="text-[11px] font-medium normal-case text-slate-600 dark:text-slate-300">
+                              පද්ධතියට අනුව
+                            </div>
+                          </th>
+                          <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                            <div>Actual (Declared)</div>
+                            <div className="text-[11px] font-medium normal-case text-slate-600 dark:text-slate-300">
+                              ලැබුණු සැබෑ මුදල
+                            </div>
+                          </th>
+                          <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                            <div>Variance</div>
+                            <div className="text-[11px] font-medium normal-case text-slate-600 dark:text-slate-300">
+                              වෙනස
+                            </div>
+                          </th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slatewash">
+                      <tbody className="divide-y divide-slatewash dark:divide-slate-700">
                         {/* Cash Row */}
-                        <tr className="hover:bg-slatewash/20 transition-colors">
-                          <td className="px-4 py-3 font-semibold text-ink flex items-center gap-2">
-                            {SVGIcons.cash} Cash
+                        <tr className="hover:bg-slatewash/20 dark:hover:bg-slate-700/30 transition-colors">
+                          <td className="px-4 py-3.5 font-bold text-ink dark:text-slate-100 whitespace-nowrap">
+                            <div className="flex items-center gap-2">
+                              {SVGIcons.cash} <span>Cash</span>
+                            </div>
                           </td>
-                          <td className="px-4 py-3 font-medium text-ink">{formatCurrency(selectedTrip.expectedCollections?.cash)}</td>
-                          <td className="px-4 py-3 font-medium text-ink">
-                            {selectedTrip.status === "active" ? "-" : formatCurrency(selectedTrip.actualCollections?.cash)}
+                          <td className="px-4 py-3.5 font-semibold text-ink dark:text-slate-100 whitespace-nowrap">
+                            {formatCurrency(selectedTrip.expectedCollections?.cash)}
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="px-4 py-3.5 font-semibold text-ink dark:text-slate-100 whitespace-nowrap">
+                            {selectedTrip.status === "active"
+                              ? "-"
+                              : formatCurrency(selectedTrip.actualCollections?.cash)}
+                          </td>
+                          <td className="px-4 py-3.5 whitespace-nowrap">
                             {selectedTrip.status === "active" ? (
-                              <span className="text-ink/40">-</span>
+                              <span className="text-slate-500 dark:text-slate-400">-</span>
                             ) : (
                               <div className="flex items-center gap-1.5 font-bold">
                                 {Number(selectedTrip.varianceCollections?.cash || 0) === 0 ? (
@@ -535,7 +580,13 @@ const TripManagementPage = () => {
                                 ) : (
                                   <>
                                     <span className="p-0.5 bg-clay/10 rounded-full">{SVGIcons.warning}</span>
-                                    <span className={Number(selectedTrip.varianceCollections?.cash || 0) < 0 ? "text-clay" : "text-leaf"}>
+                                    <span
+                                      className={
+                                        Number(selectedTrip.varianceCollections?.cash || 0) < 0
+                                          ? "text-clay"
+                                          : "text-leaf"
+                                      }
+                                    >
                                       {formatCurrency(selectedTrip.varianceCollections?.cash)}
                                     </span>
                                   </>
@@ -545,17 +596,23 @@ const TripManagementPage = () => {
                           </td>
                         </tr>
                         {/* Cheque Row */}
-                        <tr className="hover:bg-slatewash/20 transition-colors">
-                          <td className="px-4 py-3 font-semibold text-ink flex items-center gap-2">
-                            {SVGIcons.cheque} Cheque
+                        <tr className="hover:bg-slatewash/20 dark:hover:bg-slate-700/30 transition-colors">
+                          <td className="px-4 py-3.5 font-bold text-ink dark:text-slate-100 whitespace-nowrap">
+                            <div className="flex items-center gap-2">
+                              {SVGIcons.cheque} <span>Cheque</span>
+                            </div>
                           </td>
-                          <td className="px-4 py-3 font-medium text-ink">{formatCurrency(selectedTrip.expectedCollections?.cheque)}</td>
-                          <td className="px-4 py-3 font-medium text-ink">
-                            {selectedTrip.status === "active" ? "-" : formatCurrency(selectedTrip.actualCollections?.cheque)}
+                          <td className="px-4 py-3.5 font-semibold text-ink dark:text-slate-100 whitespace-nowrap">
+                            {formatCurrency(selectedTrip.expectedCollections?.cheque)}
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="px-4 py-3.5 font-semibold text-ink dark:text-slate-100 whitespace-nowrap">
+                            {selectedTrip.status === "active"
+                              ? "-"
+                              : formatCurrency(selectedTrip.actualCollections?.cheque)}
+                          </td>
+                          <td className="px-4 py-3.5 whitespace-nowrap">
                             {selectedTrip.status === "active" ? (
-                              <span className="text-ink/40">-</span>
+                              <span className="text-slate-500 dark:text-slate-400">-</span>
                             ) : (
                               <div className="flex items-center gap-1.5 font-bold">
                                 {Number(selectedTrip.varianceCollections?.cheque || 0) === 0 ? (
@@ -566,7 +623,13 @@ const TripManagementPage = () => {
                                 ) : (
                                   <>
                                     <span className="p-0.5 bg-clay/10 rounded-full">{SVGIcons.warning}</span>
-                                    <span className={Number(selectedTrip.varianceCollections?.cheque || 0) < 0 ? "text-clay" : "text-leaf"}>
+                                    <span
+                                      className={
+                                        Number(selectedTrip.varianceCollections?.cheque || 0) < 0
+                                          ? "text-clay"
+                                          : "text-leaf"
+                                      }
+                                    >
                                       {formatCurrency(selectedTrip.varianceCollections?.cheque)}
                                     </span>
                                   </>
@@ -581,14 +644,17 @@ const TripManagementPage = () => {
 
                   {/* Policy 1: Sales Rep Shortage Explanation Card */}
                   {selectedTrip.repRemarks && (
-                    <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs space-y-1">
-                      <div className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-[10px] text-amber-800">
+                    <div className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/25 p-4 text-xs space-y-1">
+                      <div className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-xs text-amber-800 dark:text-amber-300">
                         {SVGIcons.warning} Sales Representative Handover Explanation
                       </div>
-                      <div className="text-ink font-semibold text-sm">"{selectedTrip.repRemarks}"</div>
+                      <div className="text-ink dark:text-slate-100 font-semibold text-sm">
+                        &ldquo;{selectedTrip.repRemarks}&rdquo;
+                      </div>
                       {Number(selectedTrip.varianceCollections?.cash || 0) <= -1000 && (
-                        <div className="text-[10px] text-amber-700 font-medium">
-                          * Explanation declared by rep for cash shortage of {formatCurrency(Math.abs(selectedTrip.varianceCollections?.cash))}.
+                        <div className="text-xs text-amber-800 dark:text-amber-200 font-medium">
+                          * Explanation declared by rep for cash shortage of{" "}
+                          {formatCurrency(Math.abs(selectedTrip.varianceCollections?.cash))}.
                         </div>
                       )}
                     </div>
@@ -596,106 +662,206 @@ const TripManagementPage = () => {
 
                   {/* Policy 2: Unreconciled Excess Cash Notice */}
                   {Number(selectedTrip.varianceCollections?.cash || 0) > 0 && (
-                    <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs space-y-1">
-                      <div className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-[10px] text-blue-800">
+                    <div className="rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/80 dark:bg-blue-900/25 p-4 text-xs space-y-1">
+                      <div className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-xs text-blue-800 dark:text-blue-200">
                         Unreconciled Cash Excess ({formatCurrency(selectedTrip.varianceCollections?.cash)})
                       </div>
-                      <div className="text-blue-950 font-medium">
-                        Status: {selectedTrip.excessHandling?.status === "reviewed" ? "Reviewed by Manager" : "Pending Manager Physical Verification"}.
-                        This positive cash variance has not been automatically credited to any customer ledger or miscellaneous income account.
+                      <div className="text-blue-950 dark:text-blue-100 font-medium">
+                        Status:{" "}
+                        {selectedTrip.excessHandling?.status === "reviewed"
+                          ? "Reviewed by Manager"
+                          : "Pending Manager Physical Verification"}
+                        . This positive cash variance has not been automatically credited to any customer ledger or miscellaneous income account.
                       </div>
                     </div>
                   )}
                 </div>
 
-                {/* Lists of booked orders/payments/returns/expenses */}
-                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-                  {/* Booked orders */}
-                  <div className="space-y-3">
-                    <h4 className="text-[10px] font-bold uppercase tracking-wider text-ink/50">Orders Booked ({selectedTrip.ordersBooked?.length || 0})</h4>
-                    <div className="max-h-[240px] overflow-y-auto rounded-xl border border-slatewash p-2.5 space-y-2 bg-slate-50">
+                {/* Spacious 2-Column Breakdown Panels (Orders / Payments / Returns / Expenses) */}
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                  {/* 1. Orders Booked */}
+                  <div className="rounded-xl border border-slatewash dark:border-slate-700 bg-slate-50/80 dark:bg-slate-900/40 p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2 border-b border-slatewash dark:border-slate-700 pb-2">
+                      <div>
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                          Orders Booked ({selectedTrip.ordersBooked?.length || 0})
+                        </h4>
+                        <div className="text-xs text-slate-600 dark:text-slate-300">ඇණවුම්</div>
+                      </div>
+                    </div>
+                    <div className="max-h-[260px] overflow-y-auto space-y-2 pr-0.5">
                       {selectedTrip.ordersBooked?.map((o) => (
-                        <div key={o._id} className="flex items-center justify-between text-xs bg-white border border-slatewash p-2.5 rounded-lg shadow-sm">
-                          <div>
-                            <div className="font-semibold text-ink">{o.orderNo}</div>
-                            <div className="text-[10px] text-ink/50 mt-0.5">{o.customer?.name || "Walk-in"}</div>
+                        <div
+                          key={o._id}
+                          className="flex items-center justify-between gap-3 bg-white dark:bg-slate-800 border border-slatewash dark:border-slate-700 p-3 rounded-xl shadow-xs"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="font-mono text-xs font-bold text-ink dark:text-slate-100 truncate">
+                              {o.orderNo}
+                            </div>
+                            <div className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 truncate">
+                              {o.customer?.name || "Walk-in"}
+                            </div>
                           </div>
-                          <div className="font-bold text-ink">{formatCurrency(o.netTotal)}</div>
+                          <div className="shrink-0 text-right">
+                            <div className="text-sm font-extrabold text-ink dark:text-slate-100 whitespace-nowrap">
+                              {formatCurrency(o.netTotal)}
+                            </div>
+                            {o.orderStatus && (
+                              <span
+                                className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap ${
+                                  o.orderStatus === "delivered"
+                                    ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200"
+                                    : o.orderStatus === "cancelled"
+                                    ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"
+                                    : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+                                }`}
+                              >
+                                {o.orderStatus.replace("_", " ")}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       ))}
                       {!selectedTrip.ordersBooked?.length && (
-                        <div className="text-center py-8 text-xs text-ink/40">No orders booked.</div>
+                        <div className="text-center py-8 text-xs font-medium text-slate-500 dark:text-slate-400">
+                          No orders booked in this trip.
+                        </div>
                       )}
                     </div>
                   </div>
 
-                  {/* Collected payments */}
-                  <div className="space-y-3">
-                    <h4 className="text-[10px] font-bold uppercase tracking-wider text-ink/50">Payments Received ({selectedTrip.paymentsCollected?.length || 0})</h4>
-                    <div className="max-h-[240px] overflow-y-auto rounded-xl border border-slatewash p-2.5 space-y-2 bg-slate-50">
+                  {/* 2. Payments Received */}
+                  <div className="rounded-xl border border-slatewash dark:border-slate-700 bg-slate-50/80 dark:bg-slate-900/40 p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2 border-b border-slatewash dark:border-slate-700 pb-2">
+                      <div>
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                          Payments Received ({selectedTrip.paymentsCollected?.length || 0})
+                        </h4>
+                        <div className="text-xs text-slate-600 dark:text-slate-300">ලැබුණු ගෙවීම්</div>
+                      </div>
+                    </div>
+                    <div className="max-h-[260px] overflow-y-auto space-y-2 pr-0.5">
                       {selectedTrip.paymentsCollected?.map((p) => (
-                        <div key={p._id} className="flex items-center justify-between text-xs bg-white border border-slatewash p-2.5 rounded-lg shadow-sm">
-                          <div>
-                            <div className="font-semibold text-ink">{p.paymentNo}</div>
-                            <div className="text-[10px] text-ink/50 mt-0.5">{p.customer?.name} ({p.paymentMethod})</div>
+                        <div
+                          key={p._id}
+                          className="flex items-center justify-between gap-3 bg-white dark:bg-slate-800 border border-slatewash dark:border-slate-700 p-3 rounded-xl shadow-xs"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="font-mono text-xs font-bold text-ink dark:text-slate-100 truncate">
+                              {p.paymentNo}
+                            </div>
+                            <div className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 truncate">
+                              {p.customer?.name || "Customer"}{" "}
+                              <span className="uppercase font-semibold">({p.paymentMethod})</span>
+                            </div>
                           </div>
-                          <div className="font-bold text-leaf">{formatCurrency(p.amount)}</div>
+                          <div className="shrink-0 text-sm font-extrabold text-leaf dark:text-emerald-400 whitespace-nowrap">
+                            {formatCurrency(p.amount)}
+                          </div>
                         </div>
                       ))}
                       {!selectedTrip.paymentsCollected?.length && (
-                        <div className="text-center py-8 text-xs text-ink/40">No payments collected.</div>
+                        <div className="text-center py-8 text-xs font-medium text-slate-500 dark:text-slate-400">
+                          No payments collected in this trip.
+                        </div>
                       )}
                     </div>
                   </div>
 
-                  {/* Field Returns */}
-                  <div className="space-y-3">
-                    <h4 className="text-[10px] font-bold uppercase tracking-wider text-ink/50">Field Returns ({(selectedTrip.returns || []).length})</h4>
-                    <div className="max-h-[240px] overflow-y-auto rounded-xl border border-slatewash p-2.5 space-y-2 bg-slate-50">
+                  {/* 3. Field Returns */}
+                  <div className="rounded-xl border border-slatewash dark:border-slate-700 bg-slate-50/80 dark:bg-slate-900/40 p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2 border-b border-slatewash dark:border-slate-700 pb-2">
+                      <div>
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                          Field Returns ({(selectedTrip.returns || []).length})
+                        </h4>
+                        <div className="text-xs text-slate-600 dark:text-slate-300">ආපසු ගත් භාණ්ඩ</div>
+                      </div>
+                    </div>
+                    <div className="max-h-[260px] overflow-y-auto space-y-2 pr-0.5">
                       {(selectedTrip.returns || []).map((ret) => (
-                        <div key={ret._id} className="text-xs bg-white border border-slatewash p-2.5 rounded-lg shadow-sm space-y-1.5">
-                          <div className="flex items-center justify-between">
-                            <div>
-                              <div className="font-semibold text-ink">Inv: {ret.invoiceNo}</div>
-                              <div className="text-[10px] text-ink/50 mt-0.5">{ret.customer?.name || "Customer"}</div>
+                        <div
+                          key={ret._id}
+                          className="bg-white dark:bg-slate-800 border border-slatewash dark:border-slate-700 p-3 rounded-xl shadow-xs space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="min-w-0 flex-1">
+                              <div className="font-mono text-xs font-bold text-ink dark:text-slate-100 truncate">
+                                Inv: {ret.invoiceNo}
+                              </div>
+                              <div className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 truncate">
+                                {ret.customer?.name || "Customer"}
+                              </div>
                             </div>
-                            <div className="font-bold text-amber-600">{formatCurrency(ret.returnTotal)}</div>
+                            <div className="shrink-0 text-sm font-extrabold text-amber-600 dark:text-amber-400 whitespace-nowrap">
+                              {formatCurrency(ret.returnTotal)}
+                            </div>
                           </div>
-                          <div className="flex items-center justify-between pt-1 border-t border-slatewash text-[10px]">
-                            <span className="text-ink/60">{(ret.items || []).length} items</span>
-                            <span className={`px-2 py-0.5 rounded-full font-bold uppercase tracking-wider ${
-                              ret.inspectionStatus === "approved" ? "bg-leaf/10 text-leaf" :
-                              ret.inspectionStatus === "rejected" ? "bg-clay/10 text-clay" :
-                              ret.inspectionStatus === "partially_approved" ? "bg-blue-100 text-blue-700" :
-                              "bg-amber-100 text-amber-800 animate-pulse"
-                            }`}>
-                              {ret.inspectionStatus === "approved" ? "Inspected" :
-                               ret.inspectionStatus === "rejected" ? "Rejected" :
-                               ret.inspectionStatus === "partially_approved" ? "Partially Approved" : "Pending Inspection"}
+                          <div className="flex items-center justify-between gap-2 pt-2 border-t border-slatewash/70 dark:border-slate-700 text-xs">
+                            <span className="font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                              {(ret.items || []).length} item{(ret.items || []).length === 1 ? "" : "s"}
+                            </span>
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider whitespace-nowrap shrink-0 ${
+                                ret.inspectionStatus === "approved"
+                                  ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200"
+                                  : ret.inspectionStatus === "rejected"
+                                  ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"
+                                  : ret.inspectionStatus === "partially_approved"
+                                  ? "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-200"
+                                  : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+                              }`}
+                            >
+                              {ret.inspectionStatus === "approved"
+                                ? "Inspected"
+                                : ret.inspectionStatus === "rejected"
+                                ? "Rejected"
+                                : ret.inspectionStatus === "partially_approved"
+                                ? "Partially Approved"
+                                : "Pending Inspection"}
                             </span>
                           </div>
                         </div>
                       ))}
                       {!(selectedTrip.returns || []).length && (
-                        <div className="text-center py-8 text-xs text-ink/40">No returns recorded.</div>
+                        <div className="text-center py-8 text-xs font-medium text-slate-500 dark:text-slate-400">
+                          No returns recorded in this trip.
+                        </div>
                       )}
                     </div>
                   </div>
 
-                  {/* Trip Expenses */}
-                  <div className="space-y-3">
-                    <h4 className="text-[10px] font-bold uppercase tracking-wider text-ink/50">Trip Expenses ({(selectedTrip.expenses || []).length})</h4>
-                    <div className="max-h-[240px] overflow-y-auto rounded-xl border border-slatewash p-2.5 space-y-2 bg-slate-50">
+                  {/* 4. Trip Expenses */}
+                  <div className="rounded-xl border border-slatewash dark:border-slate-700 bg-slate-50/80 dark:bg-slate-900/40 p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2 border-b border-slatewash dark:border-slate-700 pb-2">
+                      <div>
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                          Trip Expenses ({(selectedTrip.expenses || []).length})
+                        </h4>
+                        <div className="text-xs text-slate-600 dark:text-slate-300">ගමන් වියදම්</div>
+                      </div>
+                    </div>
+                    <div className="max-h-[260px] overflow-y-auto space-y-2 pr-0.5">
                       {(selectedTrip.expenses || []).map((exp, idx) => (
-                        <div key={idx} className="flex items-center justify-between text-xs bg-white border border-slatewash p-2.5 rounded-lg shadow-sm">
-                          <div>
-                            <div className="font-semibold text-ink">{exp.reason}</div>
+                        <div
+                          key={idx}
+                          className="flex items-center justify-between gap-3 bg-white dark:bg-slate-800 border border-slatewash dark:border-slate-700 p-3 rounded-xl shadow-xs"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-bold text-ink dark:text-slate-100">
+                              {exp.reason || exp.category || "Trip Expense"}
+                            </div>
                           </div>
-                          <div className="font-bold text-clay">{formatCurrency(exp.amount)}</div>
+                          <div className="shrink-0 text-sm font-extrabold text-clay whitespace-nowrap">
+                            {formatCurrency(exp.amount)}
+                          </div>
                         </div>
                       ))}
                       {!(selectedTrip.expenses || []).length && (
-                        <div className="text-center py-8 text-xs text-ink/40">No expenses recorded.</div>
+                        <div className="text-center py-8 text-xs font-medium text-slate-500 dark:text-slate-400">
+                          No expenses recorded in this trip.
+                        </div>
                       )}
                     </div>
                   </div>
@@ -703,11 +869,13 @@ const TripManagementPage = () => {
 
                 {/* Audit Action section */}
                 {isManagerOrAdmin && selectedTrip.status === "pending_audit" ? (
-                  <div className="space-y-3 pt-4 border-t border-slatewash">
-                    <label className="block text-xs font-bold text-ink/50 uppercase tracking-wider">Audit Notes & Comments</label>
+                  <div className="space-y-3 pt-4 border-t border-slatewash dark:border-slate-700">
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider">
+                      Audit Notes &amp; Comments (පරීක්ෂණ සටහන්)
+                    </label>
                     <textarea
                       rows="3"
-                      className="w-full rounded-lg border border-slatewash p-3 text-sm focus:outline-none focus:ring-2 focus:ring-ink/10 focus:border-ink transition"
+                      className="w-full rounded-lg border border-slatewash dark:border-slate-600 bg-white dark:bg-slate-900 p-3 text-sm text-ink dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-ink/10 focus:border-ink transition"
                       placeholder="Add reconciliation comments, variance explanation notes..."
                       value={auditNotes}
                       onChange={(e) => setAuditNotes(e.target.value)}
@@ -716,35 +884,50 @@ const TripManagementPage = () => {
                     <button
                       onClick={handleApproveTrip}
                       disabled={submitting}
-                      className="w-full rounded-lg bg-ink py-3.5 text-sm font-semibold text-sand hover:bg-ink/90 transition disabled:opacity-60 shadow-sm"
+                      className="w-full rounded-xl bg-ink dark:bg-clay py-3.5 text-sm font-bold text-sand dark:text-white hover:opacity-90 transition disabled:opacity-60 shadow-sm"
                     >
                       {submitting ? "Approving & Closing Session..." : "Approve Audit & Close Session"}
                     </button>
                   </div>
                 ) : (
-                  <div className="rounded-xl border border-slatewash/80 bg-slatewash/10 p-4 text-xs space-y-3 text-ink/80 border-l-4 border-leaf">
-                    <div className="flex items-center justify-between border-b border-slatewash pb-2">
-                      <span className="font-bold uppercase tracking-wider text-[10px] text-ink/50">Audit Details</span>
-                      <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider
-                        ${selectedTrip.status === "approved" ? "bg-leaf/10 text-leaf" : "bg-amber-500/10 text-amber-600 animate-pulse"}`}>
+                  <div className="rounded-xl border border-slatewash/80 dark:border-slate-700 bg-slatewash/15 dark:bg-slate-900/40 p-4 text-xs space-y-3 text-slate-700 dark:text-slate-200 border-l-4 border-leaf">
+                    <div className="flex items-center justify-between border-b border-slatewash dark:border-slate-700 pb-2">
+                      <span className="font-bold uppercase tracking-wider text-xs text-slate-700 dark:text-slate-200">
+                        Audit Details
+                      </span>
+                      <span
+                        className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${
+                          selectedTrip.status === "approved"
+                            ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200"
+                            : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+                        }`}
+                      >
                         {selectedTrip.status === "approved" ? "Audited & Closed" : selectedTrip.status}
                       </span>
                     </div>
                     {selectedTrip.auditedBy && (
                       <div>
-                        <span className="font-bold text-ink/60 uppercase text-[9px] tracking-wider block">Audited By</span>
-                        <span className="text-sm font-semibold text-ink">{selectedTrip.auditedBy.name}</span>
+                        <span className="font-bold text-slate-600 dark:text-slate-300 uppercase text-[11px] tracking-wider block">
+                          Audited By
+                        </span>
+                        <span className="text-sm font-bold text-ink dark:text-slate-100">
+                          {selectedTrip.auditedBy.name}
+                        </span>
                       </div>
                     )}
                     {selectedTrip.auditedAt && (
                       <div>
-                        <span className="font-bold text-ink/60 uppercase text-[9px] tracking-wider block">Audited At</span>
-                        <span className="text-xs text-ink/80">{formatDateTime(selectedTrip.auditedAt)}</span>
+                        <span className="font-bold text-slate-600 dark:text-slate-300 uppercase text-[11px] tracking-wider block">
+                          Audited At
+                        </span>
+                        <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                          {formatDateTime(selectedTrip.auditedAt)}
+                        </span>
                       </div>
                     )}
                     {selectedTrip.auditNotes && (
-                      <div className="bg-white p-3 rounded-lg border border-slatewash italic text-ink/80">
-                        "{selectedTrip.auditNotes}"
+                      <div className="bg-white dark:bg-slate-800 p-3 rounded-lg border border-slatewash dark:border-slate-700 italic text-slate-700 dark:text-slate-200">
+                        &ldquo;{selectedTrip.auditNotes}&rdquo;
                       </div>
                     )}
                   </div>
@@ -754,26 +937,33 @@ const TripManagementPage = () => {
 
             {/* Placeholder state for Managers when no trip is selected */}
             {isManagerOrAdmin && !selectedTrip && (
-              <div className="rounded-2xl bg-white/50 border border-dashed border-slatewash p-12 text-center flex flex-col items-center justify-center space-y-4">
-                <div className="p-4 bg-slatewash/50 rounded-full">
+              <div className="rounded-2xl bg-white/70 dark:bg-slate-800/60 border border-dashed border-slatewash dark:border-slate-700 p-12 text-center flex flex-col items-center justify-center space-y-4">
+                <div className="p-4 bg-slatewash/50 dark:bg-slate-700/50 rounded-full">
                   {SVGIcons.audit}
                 </div>
                 <div>
-                  <h3 className="text-lg font-bold text-ink">No Trip Session Selected</h3>
-                  <p className="text-sm text-ink/50 max-w-sm mx-auto mt-1">
-                    Select an active or pending session from the Audit Log on the right side to start reconciliations.
+                  <h3 className="text-lg font-bold text-ink dark:text-slate-100">
+                    No Trip Session Selected
+                  </h3>
+                  <p className="text-sm text-slate-600 dark:text-slate-300 max-w-sm mx-auto mt-1">
+                    Select an active or pending session from the Trip Audit Log on the right side to review collections and approve closures.
                   </p>
                 </div>
               </div>
             )}
           </div>
 
-          {/* Right Column (Sessions History / Audit Log) */}
-          <div className="rounded-2xl bg-white/90 p-5 shadow border border-slatewash/40 space-y-4 h-fit">
-            <h2 className="text-lg font-bold text-ink uppercase tracking-wider border-b border-slatewash pb-3">
-              {isManagerOrAdmin ? "Trip Audit Log" : "My Trip History"}
-            </h2>
-            <div className="space-y-3 max-h-[580px] overflow-y-auto pr-1">
+          {/* Right Column (Sessions History / Trip Audit Log) */}
+          <div className="rounded-2xl bg-white/95 dark:bg-slate-800/95 p-5 shadow border border-slatewash/60 dark:border-slate-700 space-y-4 h-fit">
+            <div className="border-b border-slatewash dark:border-slate-700 pb-3">
+              <h2 className="text-sm font-extrabold text-slate-700 dark:text-slate-200 uppercase tracking-wider">
+                {isManagerOrAdmin ? "Trip Audit Log" : "My Trip History"}
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                {isManagerOrAdmin ? "ගමන් වාර ඉතිහාසය — Tap a trip to inspect" : "මගේ ගමන් වාර ඉතිහාසය"}
+              </p>
+            </div>
+            <div className="space-y-3 max-h-[620px] overflow-y-auto pr-1">
               {tripsList.map((trip) => (
                 <div
                   key={trip._id}
@@ -786,39 +976,49 @@ const TripManagementPage = () => {
                       handleViewDetails(trip._id);
                     }
                   }}
-                  className={`w-full cursor-pointer text-left rounded-xl p-4 transition border flex flex-col gap-2.5 group
-                    ${selectedTrip?._id === trip._id 
-                      ? "bg-slatewash border-ink shadow-sm" 
-                      : "bg-slatewash/30 border-slatewash hover:bg-slatewash/60 hover:border-slatewash"
-                    }
-                  `}
+                  className={`w-full cursor-pointer text-left rounded-xl p-4 transition border flex flex-col gap-2.5 group ${
+                    selectedTrip?._id === trip._id
+                      ? "bg-slatewash/90 dark:bg-slate-700 border-ink dark:border-clay shadow-sm"
+                      : "bg-slate-50/90 dark:bg-slate-900/40 border-slatewash dark:border-slate-700 hover:bg-slatewash/50 dark:hover:bg-slate-700/60"
+                  }`}
                 >
                   <div className="flex items-center justify-between w-full gap-2">
-                    <span className="font-bold text-sm text-ink group-hover:text-clay transition-colors">{trip.tripNo}</span>
-                    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider
-                      ${trip.status === "approved" 
-                        ? "bg-leaf/10 text-leaf" 
-                        : trip.status === "pending_audit" 
-                          ? "bg-clay/10 text-clay animate-pulse" 
-                          : "bg-ink/10 text-ink"
-                      }
-                    `}>
+                    <span className="font-mono font-bold text-sm text-ink dark:text-slate-100 group-hover:text-clay transition-colors truncate">
+                      {trip.tripNo}
+                    </span>
+                    <span
+                      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider whitespace-nowrap shrink-0 ${
+                        trip.status === "approved"
+                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200"
+                          : trip.status === "pending_audit"
+                          ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200 animate-pulse"
+                          : "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200"
+                      }`}
+                    >
                       {trip.status === "pending_audit" ? "Pending Audit" : trip.status}
                     </span>
                   </div>
-                  <div className="text-xs text-ink/60 space-y-1.5 w-full">
+                  <div className="text-xs space-y-1.5 w-full">
                     <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] text-ink/40 uppercase font-bold tracking-wider shrink-0">Route:</span> 
-                      <span className="font-semibold text-ink/80 truncate">{trip.route}</span>
+                      <span className="text-xs text-slate-600 dark:text-slate-300 font-bold shrink-0">
+                        Route:
+                      </span>
+                      <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        {trip.route}
+                      </span>
                     </div>
                     {isManagerOrAdmin && (
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[10px] text-ink/40 uppercase font-bold tracking-wider shrink-0">Rep:</span> 
-                        <span className="font-semibold text-ink/80 truncate">{trip.rep?.name}</span>
+                        <span className="text-xs text-slate-600 dark:text-slate-300 font-bold shrink-0">
+                          Rep:
+                        </span>
+                        <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                          {trip.rep?.name}
+                        </span>
                       </div>
                     )}
-                    <div className="flex items-center justify-between gap-2 text-[10px] text-ink/40 pt-1.5 border-t border-slatewash/60">
-                      <span>Started: {formatDateTime(trip.startTime)}</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300 pt-2 border-t border-slatewash/70 dark:border-slate-700">
+                      <span className="font-medium">Started: {formatDateTime(trip.startTime)}</span>
                       {isManagerOrAdmin && trip.status === "active" && (
                         <button
                           type="button"
@@ -826,7 +1026,7 @@ const TripManagementPage = () => {
                             e.stopPropagation();
                             setForceEndTarget(trip);
                           }}
-                          className="rounded-md bg-red-600 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-red-700 transition shadow-xs shrink-0"
+                          className="rounded-md bg-red-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-red-700 transition shadow-xs shrink-0 whitespace-nowrap"
                         >
                           Force End Trip
                         </button>
@@ -837,7 +1037,7 @@ const TripManagementPage = () => {
               ))}
 
               {tripsList.length === 0 && (
-                <div className="text-center py-12 text-sm text-ink/40 italic">
+                <div className="text-center py-12 text-sm text-slate-500 dark:text-slate-400 italic">
                   No trip session logs found.
                 </div>
               )}

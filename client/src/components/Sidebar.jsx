@@ -94,6 +94,7 @@ const iconFor = (to) => {
   if (to.includes("dashboard/admin"))   return Icons.dashboard;
   if (to.includes("dashboard/manager")) return Icons.dashboard;
   if (to === "/pos")                    return Icons.pos;
+  if (to.includes("stock/orders"))      return Icons.order;
   if (to.includes("stock/add"))         return Icons.stock;
   if (to.includes("stock/batches") && to.includes("near-expiry")) return Icons.warning;
   if (to.includes("stock/batches"))     return Icons.batches;
@@ -123,32 +124,33 @@ const getNavItems = (role) => {
       {
         section: "Main Operations",
         items: [
-          { label: "Manager Dashboard",  to: "/dashboard/manager" },
-          { label: "Trip Sessions",      to: "/trips" },
+          { label: "Manager Dashboard", sub: "පාලන පුවරුව", to: "/dashboard/manager" },
+          { label: "Trip Sessions", sub: "ගමන් වාර", to: "/trips" },
         ]
       },
       {
         section: "Inventory Control",
         items: [
-          { label: "Products",           to: "/products" },
-          { label: "Stock Add",          to: "/stock/add" },
-          { label: "Stock Batches",      to: "/stock/batches" },
+          { label: "Products", sub: "භාණ්ඩ ලැයිස්තුව", to: "/products" },
+          { label: "Stock Orders", sub: "තොග ඇණවුම්", to: "/stock/orders" },
+          { label: "Stock Add", sub: "තොග එකතු කරන්න", to: "/stock/add" },
+          { label: "Stock Batches", sub: "තොග කාණ්ඩ", to: "/stock/batches" },
         ]
       },
       {
         section: "Finance & Sales",
         items: [
-          { label: "Customers",          to: "/customers" },
-          { label: "Payments",           to: "/payments" },
-          { label: "Sales History",      to: "/sales" },
+          { label: "Customers", sub: "පාරිභෝගිකයින්", to: "/customers" },
+          { label: "Payments", sub: "ගෙවීම් සහ චෙක්පත්", to: "/payments" },
+          { label: "Sales History", sub: "විකුණුම් ඉතිහාසය", to: "/sales" },
         ]
       },
       {
         section: "Analytics & Closing",
         items: [
-          { label: "Reports",            to: "/reports" },
-          { label: "Returns",            to: "/returns" },
-          { label: "Daily Closing",      to: "/reports/daily-closing" },
+          { label: "Returns", sub: "ආපසු ලැබීම්", to: "/returns" },
+          { label: "Daily Closing", sub: "දෛනික අවසන් කිරීම", to: "/reports/daily-closing" },
+          { label: "Reports", sub: "වාර්තා", to: "/reports" },
         ]
       }
     ];
@@ -159,33 +161,34 @@ const getNavItems = (role) => {
       {
         section: "Main Operations",
         items: [
-          { label: "Admin Dashboard",    to: "/dashboard/admin" },
-          { label: "Trip Sessions",      to: "/trips" },
-          { label: "User Approvals",     to: "/users" },
+          { label: "Admin Dashboard", sub: "පාලන පුවරුව", to: "/dashboard/admin" },
+          { label: "Trip Sessions", sub: "ගමන් වාර", to: "/trips" },
+          { label: "User Approvals", sub: "පරිශීලක අනුමැතිය", to: "/users" },
         ]
       },
       {
         section: "Inventory Control",
         items: [
-          { label: "Products",           to: "/products" },
-          { label: "Stock Add",          to: "/stock/add" },
-          { label: "Stock Batches",      to: "/stock/batches" },
+          { label: "Products", sub: "භාණ්ඩ ලැයිස්තුව", to: "/products" },
+          { label: "Stock Orders", sub: "තොග ඇණවුම්", to: "/stock/orders" },
+          { label: "Stock Add", sub: "තොග එකතු කරන්න", to: "/stock/add" },
+          { label: "Stock Batches", sub: "තොග කාණ්ඩ", to: "/stock/batches" },
         ]
       },
       {
         section: "Finance & Sales",
         items: [
-          { label: "Customers",          to: "/customers" },
-          { label: "Payments",           to: "/payments" },
-          { label: "Sales History",      to: "/sales" },
+          { label: "Customers", sub: "පාරිභෝගිකයින්", to: "/customers" },
+          { label: "Payments", sub: "ගෙවීම් සහ චෙක්පත්", to: "/payments" },
+          { label: "Sales History", sub: "විකුණුම් ඉතිහාසය", to: "/sales" },
         ]
       },
       {
         section: "Analytics & Closing",
         items: [
-          { label: "Reports",            to: "/reports" },
-          { label: "Returns",            to: "/returns" },
-          { label: "Daily Closing",      to: "/reports/daily-closing" },
+          { label: "Returns", sub: "ආපසු ලැබීම්", to: "/returns" },
+          { label: "Daily Closing", sub: "දෛනික අවසන් කිරීම", to: "/reports/daily-closing" },
+          { label: "Reports", sub: "වාර්තා", to: "/reports" },
         ]
       }
     ];
@@ -195,11 +198,11 @@ const getNavItems = (role) => {
     {
       section: "Sales Representative",
       items: [
-        { label: "Create Order",         to: "/pos" },
-        { label: "Sales",                to: "/sales" },
-        { label: "Receive Payment",      to: "/payments" },
-        { label: "My Daily Closing",     to: "/reports/daily-closing" },
-        { label: "Trip Sessions",        to: "/trips" },
+        { label: "Create Order", sub: "ඇණවුම් කරන්න", to: "/pos" },
+        { label: "Sales", sub: "විකුණුම්", to: "/sales" },
+        { label: "Receive Payment", sub: "ගෙවීම් ලබාගන්න", to: "/payments" },
+        { label: "My Daily Closing", sub: "දෛනික අවසන් කිරීම", to: "/reports/daily-closing" },
+        { label: "Trip Sessions", sub: "ගමන් වාර", to: "/trips" },
       ]
     }
   ];
@@ -306,7 +309,7 @@ const Sidebar = ({ collapsed, onToggle, mobileOpen, onMobileClose }) => {
           <div key={idx} className="space-y-1">
             {/* Section label — hidden when desktop-collapsed */}
             {!collapsed && (
-              <div className="px-3 text-[10px] font-bold uppercase tracking-wider text-sand/40 mb-1">
+              <div className="px-3 text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
                 {group.section}
               </div>
             )}
@@ -317,33 +320,48 @@ const Sidebar = ({ collapsed, onToggle, mobileOpen, onMobileClose }) => {
                 title={collapsed ? item.label : undefined}
                 onClick={onMobileClose}   /* auto-close drawer on navigation */
                 className={({ isActive }) =>
-                  `group relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition
+                  `group relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold transition
                   ${isActive
-                    ? "bg-clay text-white"
-                    : "text-sand/80 hover:bg-white/10 hover:text-sand"
+                    ? "bg-clay text-white shadow-sm"
+                    : "text-slate-100 hover:bg-white/10 hover:text-white"
                   }`
                 }
               >
-                {/* icon */}
-                <span className="shrink-0">{iconFor(item.to)}</span>
+                {({ isActive }) => (
+                  <>
+                    {/* icon */}
+                    <span className="shrink-0">{iconFor(item.to)}</span>
 
-                {/* label — always show on mobile; hidden when desktop-collapsed */}
-                {(!collapsed) && (
-                  <span className="whitespace-nowrap overflow-hidden text-ellipsis">
-                    {item.label}
-                  </span>
-                )}
+                    {/* label — always show on mobile; hidden when desktop-collapsed */}
+                    {(!collapsed) && (
+                      <span className="min-w-0 flex-1">
+                        <span className="block whitespace-nowrap overflow-hidden text-ellipsis leading-snug">
+                          {item.label}
+                        </span>
+                        {item.sub && (
+                          <span
+                            className={`block text-xs font-normal whitespace-nowrap overflow-hidden text-ellipsis mt-0.5 ${
+                              isActive ? "text-white/95" : "text-slate-300"
+                            }`}
+                          >
+                            {item.sub}
+                          </span>
+                        )}
+                      </span>
+                    )}
 
-                {/* tooltip when desktop-collapsed */}
-                {collapsed && (
-                  <span className="
-                    pointer-events-none absolute left-full ml-3 z-50
-                    rounded-lg bg-gray-900 px-2.5 py-1.5 text-xs font-medium text-white
-                    opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap
-                    shadow-xl hidden md:block
-                  ">
-                    {item.label}
-                  </span>
+                    {/* tooltip when desktop-collapsed */}
+                    {collapsed && (
+                      <span className="
+                        pointer-events-none absolute left-full ml-3 z-50
+                        rounded-lg bg-gray-900 px-2.5 py-1.5 text-xs font-medium text-white
+                        opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap
+                        shadow-xl hidden md:block
+                      ">
+                        {item.label}
+                      </span>
+                    )}
+                  </>
                 )}
               </NavLink>
             ))}
@@ -377,12 +395,12 @@ const Sidebar = ({ collapsed, onToggle, mobileOpen, onMobileClose }) => {
                 {getInitials(user.name)}
               </div>
               <div className="min-w-0">
-                <div className="text-sm font-semibold truncate">{user.name}</div>
-                <div className="text-xs text-sand/70 truncate">{formatRoleName(user.role)}</div>
+                <div className="text-sm font-semibold text-white truncate">{user.name}</div>
+                <div className="text-xs text-slate-300 truncate">{formatRoleName(user.role)}</div>
               </div>
             </div>
             {user.email && (
-              <div className="mt-2 text-xs text-sand/60 truncate">{user.email}</div>
+              <div className="mt-2 text-xs text-slate-300 truncate">{user.email}</div>
             )}
             <button
               className="mt-4 w-full rounded-lg border border-white/20 px-3 py-2 text-xs font-semibold text-sand hover:bg-white/10 transition"
