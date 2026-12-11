@@ -740,14 +740,51 @@ const SalesHistoryPage = () => {
       return;
     }
 
-    const logoUrl = `${window.location.origin}/logo.png`;
-    const customerName = order.customer?.name || "Walk-in";
-    const customerAddress = order.customer?.address || "-";
-    const customerPhone = order.customer?.phone || "-";
-    const routeLabel = order.tripId?.route || "-";
-    const actualPaymentMethod = order.paymentMethod && order.paymentMethod !== "not_collected"
-      ? order.paymentMethod
-      : (order.saleId?.paymentMethod || (order.paymentStatus === "credit" ? "credit" : "cash"));
+    const escapeHtml = (unsafe) =>
+      String(unsafe ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+
+    const lotusEmblemSvg = `
+      <svg style="height: 44px; width: 68px; flex-shrink: 0; margin-right: 10px;" viewBox="0 0 120 76" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path d="M54 50 C40 48 25 45 14 38 C28 36 42 40 54 50 Z" fill="#96c11f" />
+        <path d="M55 47 C38 40 24 31 15 19 C32 23 45 33 55 47 Z" fill="#96c11f" />
+        <path d="M57 44 C46 31 37 18 33 6 C46 14 54 28 57 44 Z" fill="#96c11f" />
+        <path d="M59 44 C56 26 57 12 61 2 C71 14 70 30 59 44 Z" fill="#0095a8" />
+        <path d="M62 46 C66 30 76 17 87 10 C86 24 76 37 62 46 Z" fill="#0095a8" />
+        <path d="M64 49 C74 37 88 29 102 26 C95 38 81 46 64 49 Z" fill="#0095a8" />
+        <path d="M4 46 C18 60 40 60 66 52 C88 45 106 47 116 57 C104 52 88 53 67 60 C41 68 18 67 4 46 Z" fill="#0095a8" />
+        <path d="M36 67 C56 64 82 55 110 56 C92 59 68 68 36 67 Z" fill="#96c11f" />
+      </svg>
+    `;
+
+    const customerName = escapeHtml(order.customer?.name || "Walk-in");
+    const customerAddress = escapeHtml(order.customer?.address || "-");
+    const customerPhone = escapeHtml(order.customer?.phone || "-");
+    const routeLabel = escapeHtml(order.tripId?.route || "-");
+    const actualPaymentMethod = (
+      order.paymentMethod && order.paymentMethod !== "not_collected"
+        ? order.paymentMethod
+        : (order.saleId?.paymentMethod || (order.paymentStatus === "credit" ? "credit" : "cash"))
+    ).toLowerCase();
+
+    const isDelivered = order.orderStatus === "delivered";
+    const linkedInvoiceNo = order.saleId?.invoiceNo || "";
+    const primaryDocLabel = isDelivered && linkedInvoiceNo ? "Invoice No :-" : "Order No :-";
+    const primaryDocNo = escapeHtml(isDelivered && linkedInvoiceNo ? linkedInvoiceNo : (order.orderNo || "-"));
+    const showLinkedOrderNo = Boolean(isDelivered && linkedInvoiceNo && order.orderNo);
+
+    const chequeBankVal = escapeHtml(
+      order.chequeBank || order.bankName || order.saleId?.chequeBank || order.saleId?.bankName || "-"
+    );
+    const chequeNoVal = escapeHtml(order.chequeNo || order.saleId?.chequeNo || "-");
+    const rawChequeDate = order.chequeDate || order.saleId?.chequeDate;
+    const chequeDateVal = rawChequeDate
+      ? escapeHtml(new Date(rawChequeDate).toLocaleDateString("en-GB"))
+      : "-";
 
     const grossTotal = Number(order.orderTotal || 0);
     const returnTotal = Number(order.returnTotal || 0);
@@ -822,23 +859,73 @@ const SalesHistoryPage = () => {
       `;
     });
 
-    const minRows = 12;
-    if (itemsRows.length < minRows) {
+    const minRows = 8;
+    if (itemsRows.length > 0 && itemsRows.length < minRows) {
       const emptyCount = minRows - itemsRows.length;
       for (let i = 0; i < emptyCount; i++) {
         itemsRows.push(`
-          <tr>
-            <td style="padding: 6px 8px; border: 1px solid #000; height: 26px;">&nbsp;</td>
-            <td style="padding: 6px 8px; border: 1px solid #000; height: 26px;">&nbsp;</td>
-            <td style="padding: 6px 8px; border: 1px solid #000; height: 26px;">&nbsp;</td>
-            <td style="padding: 6px 8px; border: 1px solid #000; height: 26px;">&nbsp;</td>
-            <td style="padding: 6px 8px; border: 1px solid #000; height: 26px;">&nbsp;</td>
-            <td style="padding: 6px 8px; border: 1px solid #000; height: 26px;">&nbsp;</td>
+          <tr class="filler-row">
+            <td>&nbsp;</td>
+            <td>&nbsp;</td>
+            <td>&nbsp;</td>
+            <td>&nbsp;</td>
+            <td>&nbsp;</td>
+            <td>&nbsp;</td>
           </tr>
         `);
       }
     }
     const itemsRowsHtml = itemsRows.join("");
+    const printTitle = order.orderStatus === "delivered" ? "REDISTRIBUTOR SALES INVOICE" : "ORDER CONFIRMATION";
+
+    const rawReturns =
+      Array.isArray(order.returns) && order.returns.length > 0
+        ? order.returns
+        : Array.isArray(order.returnItems)
+        ? order.returnItems
+        : [];
+    const hasMarketReturns = rawReturns.length > 0 || returnTotal > 0;
+    const formatReturnCondition = (cond) => {
+      const c = String(cond || "expired").toLowerCase();
+      if (c === "resellable") return { label: "Resellable", bg: "#ecfdf5", color: "#047857", border: "#a7f3d0" };
+      if (c === "damaged") return { label: "Damaged", bg: "#fffbeb", color: "#b45309", border: "#fde68a" };
+      return { label: "Expired", bg: "#fef2f2", color: "#b91c1c", border: "#fecaca" };
+    };
+    const returnBreakdownRowsHtml = rawReturns
+      .map((ret) => {
+        const rName = escapeHtml(
+          ret.itemName ||
+            ret.productName ||
+            ret.product?.displayName ||
+            ret.product?.name ||
+            ret.itemCode ||
+            "Returned Item"
+        );
+        const rQty = Number(ret.quantity || 0);
+        const rVal = Number(
+          ret.returnTotal !== undefined && ret.returnTotal !== null
+            ? ret.returnTotal
+            : ret.lineTotal !== undefined && ret.lineTotal !== null
+            ? ret.lineTotal
+            : rQty * Number(ret.returnPrice || 0)
+        );
+        const cond = formatReturnCondition(ret.condition);
+        return `
+          <tr>
+            <td style="text-align: left; font-weight: 600; color: #0f172a; padding: 3px 5px; border: 1px solid #e2e8f0;">${rName}</td>
+            <td style="text-align: center; padding: 3px 5px; border: 1px solid #e2e8f0;">
+              <span style="display: inline-block; padding: 1px 4px; border-radius: 3px; font-size: 8.5px; font-weight: 700; background-color: ${cond.bg}; color: ${cond.color}; border: 1px solid ${cond.border};">
+                ${cond.label}
+              </span>
+            </td>
+            <td style="text-align: center; font-family: monospace; font-weight: 700; padding: 3px 5px; border: 1px solid #e2e8f0;">${rQty}</td>
+            <td style="text-align: right; font-family: monospace; font-weight: 700; color: #b91c1c; padding: 3px 5px; border: 1px solid #e2e8f0;">
+              ${rVal.toLocaleString("en-LK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </td>
+          </tr>
+        `;
+      })
+      .join("");
 
     const html = `
       <!DOCTYPE html>
@@ -947,17 +1034,40 @@ const SalesHistoryPage = () => {
               border-collapse: collapse;
               border: 1.5px solid #000;
             }
+            table.items-table thead {
+              display: table-header-group;
+            }
             table.items-table th, table.items-table td {
               border: 1px solid #000;
               padding: 6px 8px;
               font-size: 11px;
               vertical-align: middle;
             }
+            table.items-table tr.filler-row td {
+              height: 28px;
+              padding: 4px 8px;
+              border-left: 1px solid #000;
+              border-right: 1px solid #000;
+              border-top: 1px solid #e2e8f0;
+              border-bottom: 1px solid #e2e8f0;
+            }
+            table.items-table tr.filler-row:last-child td {
+              border-bottom: 1.5px solid #000;
+            }
             table.items-table th {
               background-color: #f1f5f9;
               font-weight: bold;
               text-transform: uppercase;
               text-align: center;
+            }
+            .bottom-summary-section {
+              display: flex;
+              margin-top: 10px;
+              border: 1.5px solid #000;
+              border-top: 2px solid #1e293b;
+              width: 100%;
+              font-size: 11px;
+              page-break-inside: avoid;
             }
             @media print {
               body { padding: 0; }
@@ -969,18 +1079,26 @@ const SalesHistoryPage = () => {
           <div class="invoice-card">
             <div class="header-sec">
               <div class="brand-block">
-                <img src="${logoUrl}" alt="JSP Logo" style="height: 48px; object-fit: contain; margin-right: 12px;" />
+                ${lotusEmblemSvg}
                 <div style="display: flex; flex-direction: column;">
-                  <div class="title-text">REDISTRIBUTOR SALES INVOICE</div>
+                  <div class="title-text">${printTitle}</div>
                   <div style="font-size: 11px; font-weight: bold; color: #000; margin-top: 1px;">JSP DISTRIBUTORS</div>
                 </div>
               </div>
               
               <div class="meta-box">
                 <div style="border-bottom: 1.5px solid #000; padding: 5px 6px; font-weight: 800; font-size: 12px; background-color: #f1f5f9; display: flex; justify-content: space-between;">
-                  <span>Invoice No :-</span>
-                  <span style="font-family: monospace; color: #b91c1c;">${order.orderNo}</span>
+                  <span>${primaryDocLabel}</span>
+                  <span style="font-family: monospace; color: #b91c1c;">${primaryDocNo}</span>
                 </div>
+                ${
+                  showLinkedOrderNo
+                    ? `<div class="meta-row">
+                        <div class="meta-label">Order No</div>
+                        <div class="meta-value" style="font-family: monospace; color: #0f766e;">${escapeHtml(order.orderNo)}</div>
+                      </div>`
+                    : ""
+                }
                 <div class="meta-row">
                   <div class="meta-label">Date</div>
                   <div class="meta-value">${formatDate(order.createdAt)}</div>
@@ -1030,13 +1148,13 @@ const SalesHistoryPage = () => {
               <tbody>
                 ${itemsRowsHtml || `
                   <tr>
-                    <td colspan="6" style="text-align: center; color: #475569; padding: 14px;">No items fulfilled</td>
+                    <td colspan="6" style="text-align: center; color: #475569; padding: 80px 14px;">No items fulfilled</td>
                   </tr>
                 `}
               </tbody>
             </table>
 
-            <div style="display: flex; border: 1.5px solid #000; border-top: none; width: 100%; font-size: 11px;">
+            <div class="bottom-summary-section">
               <!-- Left Side: Payment Details -->
               <div style="width: 50%; border-right: 1.5px solid #000; padding: 8px; display: flex; flex-direction: column; justify-content: space-between;">
                 <div>
@@ -1063,26 +1181,62 @@ const SalesHistoryPage = () => {
                     </div>
                   </div>
                   
-                  <div style="display: flex; flex-direction: column; gap: 6px;">
-                    <div style="display: flex; align-items: center;">
-                      <span style="font-weight: bold; width: 80px; color: #475569;">Bank:</span>
-                      <span style="border-bottom: 1px dotted #000; flex-grow: 1; padding-bottom: 2px; font-weight: bold;">
-                        ${actualPaymentMethod === "cheque" ? (order.chequeBank || "-") : ""}
-                      </span>
-                    </div>
-                    <div style="display: flex; align-items: center;">
-                      <span style="font-weight: bold; width: 80px; color: #475569;">Cheque No:</span>
-                      <span style="border-bottom: 1px dotted #000; flex-grow: 1; padding-bottom: 2px; font-family: monospace; font-weight: bold;">
-                        ${actualPaymentMethod === "cheque" ? (order.chequeNo || "-") : ""}
-                      </span>
-                    </div>
-                    <div style="display: flex; align-items: center;">
-                      <span style="font-weight: bold; width: 80px; color: #475569;">Date:</span>
-                      <span style="border-bottom: 1px dotted #000; flex-grow: 1; padding-bottom: 2px; font-weight: bold;">
-                        ${actualPaymentMethod === "cheque" && order.chequeDate ? formatDate(order.chequeDate) : ""}
-                      </span>
-                    </div>
-                  </div>
+                  ${
+                    actualPaymentMethod === "cheque"
+                      ? `<div style="display: flex; flex-direction: column; gap: 6px;">
+                          <div style="display: flex; align-items: center;">
+                            <span style="font-weight: bold; width: 80px; color: #475569;">Bank:</span>
+                            <span style="border-bottom: 1px dotted #000; flex-grow: 1; padding-bottom: 2px; font-weight: bold;">
+                              ${chequeBankVal}
+                            </span>
+                          </div>
+                          <div style="display: flex; align-items: center;">
+                            <span style="font-weight: bold; width: 80px; color: #475569;">Cheque No:</span>
+                            <span style="border-bottom: 1px dotted #000; flex-grow: 1; padding-bottom: 2px; font-family: monospace; font-weight: bold;">
+                              ${chequeNoVal}
+                            </span>
+                          </div>
+                          <div style="display: flex; align-items: center;">
+                            <span style="font-weight: bold; width: 80px; color: #475569;">Date:</span>
+                            <span style="border-bottom: 1px dotted #000; flex-grow: 1; padding-bottom: 2px; font-weight: bold;">
+                              ${chequeDateVal}
+                            </span>
+                          </div>
+                        </div>`
+                      : ""
+                  }
+
+                  ${
+                    hasMarketReturns
+                      ? `<div style="margin-top: 10px; padding-top: 8px; border-top: 1px dashed #cbd5e1;">
+                          <div style="font-weight: 800; text-transform: uppercase; color: #b91c1c; font-size: 10px; margin-bottom: 5px;">
+                            Market Returns Deducted
+                          </div>
+                          ${
+                            returnBreakdownRowsHtml
+                              ? `<table style="width: 100%; border-collapse: collapse; border: 1px solid #cbd5e1; font-size: 9.5px;">
+                                  <thead>
+                                    <tr style="background-color: #fef2f2; color: #991b1b;">
+                                      <th style="text-align: left; padding: 3px 5px; border: 1px solid #fecaca; font-size: 8.5px; text-transform: uppercase;">Product</th>
+                                      <th style="width: 22%; padding: 3px 5px; border: 1px solid #fecaca; font-size: 8.5px; text-transform: uppercase;">Cond.</th>
+                                      <th style="width: 12%; padding: 3px 5px; border: 1px solid #fecaca; font-size: 8.5px; text-transform: uppercase;">Qty</th>
+                                      <th style="width: 24%; text-align: right; padding: 3px 5px; border: 1px solid #fecaca; font-size: 8.5px; text-transform: uppercase;">Value (Rs.)</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    ${returnBreakdownRowsHtml}
+                                  </tbody>
+                                </table>`
+                              : `<div style="font-size: 10px; color: #b91c1c; font-weight: 700;">
+                                  Return credit deducted: Rs. ${returnTotal.toLocaleString("en-LK", {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2
+                                  })}
+                                </div>`
+                          }
+                        </div>`
+                      : ""
+                  }
                 </div>
               </div>
 

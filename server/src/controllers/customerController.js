@@ -6,7 +6,7 @@ const Return = require("../models/Return");
 const createCustomer = async (req, res) => {
   try {
     const isRep = req.user && req.user.role === "rep";
-    const { name, phone, address, customerType, creditLimit, status } = req.body;
+    const { name, phone, address, route, customerType, creditLimit, status } = req.body;
 
     if (!name || typeof name !== "string" || !name.trim()) {
       return res.status(400).json({ message: "Customer name is required" });
@@ -17,6 +17,7 @@ const createCustomer = async (req, res) => {
       name: name.trim(),
       phone: phone && typeof phone === "string" ? phone.trim() : undefined,
       address: address && typeof address === "string" ? address.trim() : undefined,
+      route: route && typeof route === "string" ? route.trim() : undefined,
       customerType: ["walk-in", "retail", "wholesale", "credit"].includes(customerType)
         ? customerType
         : "walk-in",
@@ -50,7 +51,7 @@ const getCustomer = async (req, res) => {
 const updateCustomer = async (req, res) => {
   try {
     const isRep = req.user && req.user.role === "rep";
-    const { name, phone, address, customerType, creditLimit, status } = req.body;
+    const { name, phone, address, route, customerType, creditLimit, status } = req.body;
 
     const allowedUpdates = {};
 
@@ -67,6 +68,10 @@ const updateCustomer = async (req, res) => {
 
     if (address !== undefined) {
       allowedUpdates.address = typeof address === "string" ? address.trim() : "";
+    }
+
+    if (route !== undefined) {
+      allowedUpdates.route = typeof route === "string" ? route.trim() : "";
     }
 
     if (customerType !== undefined) {

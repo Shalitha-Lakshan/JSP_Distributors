@@ -18,42 +18,41 @@ import { Input } from "../../src/components/common/Input";
 import { Card } from "../../src/components/common/Card";
 import { useResponsive } from "../../src/hooks/useResponsive";
 import { BorderRadius, Colors, Spacing, Typography } from "../../src/theme/colors";
+import {
+  CUSTOM_ROUTE_OPTION,
+  CUSTOM_ROUTE_VALUE,
+  OFFICIAL_DELIVERY_ROUTES
+} from "../../src/constants/routes";
 
-const ROUTE_PRESETS = [
-  "Gampaha Delivery Route",
-  "Negombo Main Route",
-  "Horana & Bandaragama Route",
-  "Colombo North Route",
-  "Kalutara Town & Aluthgama",
-  "Kandy Wholesale Route",
-  "Custom Route"
-];
+const ALL_ROUTE_OPTIONS = [...OFFICIAL_DELIVERY_ROUTES, CUSTOM_ROUTE_OPTION];
 
 export default function StartTripScreen() {
   const router = useRouter();
   const { isTablet } = useResponsive();
   const { startTrip, isLoading, error, clearError } = useTripStore();
 
-  const [selectedRoute, setSelectedRoute] = useState(ROUTE_PRESETS[0]);
+  const [selectedRoute, setSelectedRoute] = useState<string>(OFFICIAL_DELIVERY_ROUTES[0].value);
   const [customRoute, setCustomRoute] = useState("");
   const [clientError, setClientError] = useState("");
+
+  const isCustomSelected = selectedRoute === CUSTOM_ROUTE_VALUE;
+  const finalRouteValue = isCustomSelected ? customRoute.trim() : selectedRoute;
+  const isStartDisabled = isLoading || (isCustomSelected && !customRoute.trim());
 
   const handleStartTrip = async () => {
     setClientError("");
     clearError();
 
-    const finalRoute = selectedRoute === "Custom Route" ? customRoute.trim() : selectedRoute;
-
-    if (!finalRoute) {
-      setClientError("Please enter a route name to start your trip.");
+    if (!finalRouteValue) {
+      setClientError("Please enter a custom route name to start your trip.");
       return;
     }
 
-    const success = await startTrip(finalRoute);
+    const success = await startTrip(finalRouteValue);
     if (success) {
       Alert.alert(
         "Trip Started",
-        `Your trip session for "${finalRoute}" is now active. You may now book orders, issue sales, and collect payments.`,
+        `Your trip session for "${finalRouteValue}" is now active. You may now book orders, issue sales, and collect payments.`,
         [
           {
             text: "Go to Dashboard",
@@ -102,48 +101,77 @@ export default function StartTripScreen() {
           {/* Route Selection Card */}
           <Card style={styles.routeCard}>
             <Text style={styles.sectionTitle}>Select Delivery Route</Text>
+            <Text style={styles.sectionSubtitle}>බෙදාහැරීමේ මාර්ගය තෝරන්න</Text>
 
             <View style={styles.presetList}>
-              {ROUTE_PRESETS.map((route) => {
-                const isSelected = selectedRoute === route;
+              {ALL_ROUTE_OPTIONS.map((option) => {
+                const isSelected = selectedRoute === option.value;
+                const isCustomOption = option.value === CUSTOM_ROUTE_VALUE;
+
                 return (
                   <TouchableOpacity
-                    key={route}
-                    style={[styles.presetItem, isSelected && styles.presetItemSelected]}
+                    key={option.id}
+                    style={[
+                      styles.presetItem,
+                      isCustomOption && styles.customOptionItem,
+                      isSelected && styles.presetItemSelected
+                    ]}
                     onPress={() => {
-                      setSelectedRoute(route);
+                      setSelectedRoute(option.value);
                       setClientError("");
                       clearError();
                     }}
-                    activeOpacity={0.7}
+                    activeOpacity={0.75}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: isSelected }}
                   >
                     <View style={styles.presetTextCol}>
-                      <MapPin
-                        size={16}
-                        color={isSelected ? Colors.leaf : Colors.textMuted}
-                        style={{ marginRight: 8 }}
-                      />
-                      <Text
-                        style={[
-                          styles.presetLabel,
-                          isSelected && styles.presetLabelSelected
-                        ]}
-                      >
-                        {route}
-                      </Text>
+                      {isCustomOption ? (
+                        <Navigation
+                          size={18}
+                          color={isSelected ? Colors.leaf : Colors.textMuted}
+                          style={{ marginRight: 10 }}
+                        />
+                      ) : (
+                        <MapPin
+                          size={18}
+                          color={isSelected ? Colors.leaf : Colors.textMuted}
+                          style={{ marginRight: 10 }}
+                        />
+                      )}
+                      <View style={styles.presetLabelStack}>
+                        <Text
+                          style={[
+                            styles.presetLabel,
+                            isSelected && styles.presetLabelSelected
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {option.english}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.presetSinhala,
+                            isSelected && styles.presetSinhalaSelected
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {option.sinhala}
+                        </Text>
+                      </View>
                     </View>
-                    {isSelected && <CheckCircle2 size={18} color={Colors.leaf} />}
+                    {isSelected && <CheckCircle2 size={20} color={Colors.leaf} />}
                   </TouchableOpacity>
                 );
               })}
             </View>
 
-            {selectedRoute === "Custom Route" && (
+            {isCustomSelected && (
               <View style={styles.customInputWrapper}>
                 <Input
-                  label="Custom Route Name"
+                  label="Custom Route Name (වෙනත් මාර්ගයේ නම)"
                   required
-                  placeholder="e.g. Panadura Retail Route"
+                  placeholder="Enter custom route name..."
                   value={customRoute}
                   onChangeText={(text) => {
                     setCustomRoute(text);
@@ -162,6 +190,7 @@ export default function StartTripScreen() {
               variant="primary"
               size="lg"
               loading={isLoading}
+              disabled={isStartDisabled}
               onPress={handleStartTrip}
               style={styles.startButton}
             />
@@ -241,11 +270,16 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: Typography.base,
     fontWeight: "700",
-    color: Colors.textPrimary,
+    color: Colors.textPrimary
+  },
+  sectionSubtitle: {
+    fontSize: Typography.xs,
+    color: Colors.textSecondary,
+    marginTop: 2,
     marginBottom: Spacing.md
   },
   presetList: {
-    marginBottom: Spacing.md
+    marginBottom: Spacing.sm
   },
   presetItem: {
     flexDirection: "row",
@@ -259,26 +293,43 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surface,
     marginBottom: Spacing.sm
   },
+  customOptionItem: {
+    borderStyle: "dashed"
+  },
   presetItemSelected: {
     borderColor: Colors.leaf,
+    borderStyle: "solid",
     backgroundColor: "#f0fdfa"
   },
   presetTextCol: {
     flexDirection: "row",
     alignItems: "center",
+    flex: 1,
+    paddingRight: Spacing.sm
+  },
+  presetLabelStack: {
     flex: 1
   },
   presetLabel: {
     fontSize: Typography.sm,
-    color: Colors.textSecondary,
-    fontWeight: "500"
+    color: Colors.textPrimary,
+    fontWeight: "600"
   },
   presetLabelSelected: {
     color: Colors.leaf,
     fontWeight: "700"
   },
+  presetSinhala: {
+    fontSize: Typography.xs,
+    color: Colors.textSecondary,
+    marginTop: 2
+  },
+  presetSinhalaSelected: {
+    color: "#0f766e",
+    fontWeight: "600"
+  },
   customInputWrapper: {
-    marginTop: Spacing.sm
+    marginTop: Spacing.xs
   },
   startButton: {
     marginTop: Spacing.sm

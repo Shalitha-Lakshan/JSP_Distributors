@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import api from "../api/client";
 import ForceEndTripModal from "../components/ForceEndTripModal";
+import {
+  CUSTOM_ROUTE_OPTION,
+  CUSTOM_ROUTE_VALUE,
+  OFFICIAL_DELIVERY_ROUTES,
+  isOfficialRoute
+} from "../constants/routes";
 
 const formatCurrency = (value) => `Rs. ${Number(value || 0).toLocaleString("en-LK")}`;
 
@@ -64,7 +70,9 @@ const TripManagementPage = () => {
   const [success, setSuccess] = useState("");
 
   // Form states
-  const [routeInput, setRouteInput] = useState("");
+  const [selectedRoute, setSelectedRoute] = useState(OFFICIAL_DELIVERY_ROUTES[0].value);
+  const [customRouteInput, setCustomRouteInput] = useState("");
+  const [routeFilter, setRouteFilter] = useState("all");
   const [actualCash, setActualCash] = useState("");
   const [actualCheque, setActualCheque] = useState("");
   const [auditNotes, setAuditNotes] = useState("");
@@ -102,10 +110,21 @@ const TripManagementPage = () => {
     loadData();
   }, [isManagerOrAdmin]);
 
+  const isCustomRouteSelected = selectedRoute === CUSTOM_ROUTE_VALUE;
+  const resolvedStartRoute = isCustomRouteSelected ? customRouteInput.trim() : selectedRoute;
+
+  const filteredTripsList = useMemo(() => {
+    if (routeFilter === "all") return tripsList;
+    if (routeFilter === CUSTOM_ROUTE_VALUE) {
+      return tripsList.filter((trip) => Boolean(trip.route) && !isOfficialRoute(trip.route));
+    }
+    return tripsList.filter((trip) => (trip.route || "").trim() === routeFilter);
+  }, [tripsList, routeFilter]);
+
   const handleStartTrip = async (e) => {
     e.preventDefault();
-    if (!routeInput.trim()) {
-      setError("Please specify a route name.");
+    if (!resolvedStartRoute) {
+      setError("Please enter a custom route name to start your trip.");
       return;
     }
 
@@ -115,12 +134,13 @@ const TripManagementPage = () => {
     try {
       const { data } = await api.post(
         "/api/trips/start",
-        { route: routeInput },
+        { route: resolvedStartRoute },
         { headers: authHeader }
       );
       setActiveTrip(data);
       setSuccess(`Trip Session ${data.tripNo} started successfully!`);
-      setRouteInput("");
+      setSelectedRoute(OFFICIAL_DELIVERY_ROUTES[0].value);
+      setCustomRouteInput("");
       await loadData();
     } catch (err) {
       setError(err.response?.data?.message || "Failed to start trip session");
@@ -265,19 +285,59 @@ const TripManagementPage = () => {
                     </div>
                     <form onSubmit={handleStartTrip} className="space-y-4">
                       <div>
-                        <label className="block text-xs font-bold text-ink/50 uppercase tracking-wider">Route Name</label>
-                        <input
-                          className="mt-1.5 w-full rounded-lg border border-slatewash px-3 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-ink/10 focus:border-ink transition"
-                          placeholder="e.g. Negombo Town Area, Colombo Outer Route"
-                          value={routeInput}
-                          onChange={(e) => setRouteInput(e.target.value)}
-                          disabled={submitting}
-                          required
-                        />
+                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider">
+                          Select Delivery Route (බෙදාහැරීමේ මාර්ගය තෝරන්න)
+                        </label>
+                        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                          {[...OFFICIAL_DELIVERY_ROUTES, CUSTOM_ROUTE_OPTION].map((option) => {
+                            const isSelected = selectedRoute === option.value;
+                            const isCustom = option.value === CUSTOM_ROUTE_VALUE;
+                            return (
+                              <button
+                                key={option.id}
+                                type="button"
+                                disabled={submitting}
+                                onClick={() => {
+                                  setSelectedRoute(option.value);
+                                  setError("");
+                                }}
+                                className={`text-left rounded-xl border px-3.5 py-2.5 transition ${
+                                  isCustom ? "sm:col-span-2 border-dashed" : ""
+                                } ${
+                                  isSelected
+                                    ? "border-leaf bg-leaf/10 text-ink shadow-xs"
+                                    : "border-slatewash bg-white hover:bg-slate-50 text-ink/80"
+                                }`}
+                              >
+                                <div className={`text-sm font-bold ${isSelected ? "text-leaf" : "text-ink"}`}>
+                                  {option.english}
+                                </div>
+                                <div className="text-xs text-slate-600 mt-0.5">{option.sinhala}</div>
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
+
+                      {isCustomRouteSelected && (
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider">
+                            Custom Route Name (වෙනත් මාර්ගයේ නම) *
+                          </label>
+                          <input
+                            className="mt-1.5 w-full rounded-lg border border-slatewash px-3 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-ink/10 focus:border-ink transition"
+                            placeholder="Enter custom route name..."
+                            value={customRouteInput}
+                            onChange={(e) => setCustomRouteInput(e.target.value)}
+                            disabled={submitting}
+                            required
+                          />
+                        </div>
+                      )}
+
                       <button
                         type="submit"
-                        disabled={submitting}
+                        disabled={submitting || (isCustomRouteSelected && !customRouteInput.trim())}
                         className="w-full rounded-lg bg-ink py-3 text-sm font-semibold text-sand hover:bg-ink/90 transition disabled:opacity-60 shadow-sm"
                       >
                         {submitting ? "Starting Trip..." : "Start Trip Session"}
@@ -955,16 +1015,34 @@ const TripManagementPage = () => {
 
           {/* Right Column (Sessions History / Trip Audit Log) */}
           <div className="rounded-2xl bg-white/95 dark:bg-slate-800/95 p-5 shadow border border-slatewash/60 dark:border-slate-700 space-y-4 h-fit">
-            <div className="border-b border-slatewash dark:border-slate-700 pb-3">
-              <h2 className="text-sm font-extrabold text-slate-700 dark:text-slate-200 uppercase tracking-wider">
-                {isManagerOrAdmin ? "Trip Audit Log" : "My Trip History"}
-              </h2>
-              <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                {isManagerOrAdmin ? "ගමන් වාර ඉතිහාසය — Tap a trip to inspect" : "මගේ ගමන් වාර ඉතිහාසය"}
-              </p>
+            <div className="border-b border-slatewash dark:border-slate-700 pb-3 space-y-2.5">
+              <div>
+                <h2 className="text-sm font-extrabold text-slate-700 dark:text-slate-200 uppercase tracking-wider">
+                  {isManagerOrAdmin ? "Trip Audit Log" : "My Trip History"}
+                </h2>
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                  {isManagerOrAdmin ? "ගමන් වාර ඉතිහාසය — Tap a trip to inspect" : "මගේ ගමන් වාර ඉතිහාසය"}
+                </p>
+              </div>
+              <select
+                aria-label="Filter trips by delivery route"
+                value={routeFilter}
+                onChange={(e) => setRouteFilter(e.target.value)}
+                className="w-full rounded-lg border border-slatewash dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-ink/10 focus:border-ink transition"
+              >
+                <option value="all">All Routes (සියලුම මාර්ග)</option>
+                {OFFICIAL_DELIVERY_ROUTES.map((route) => (
+                  <option key={route.id} value={route.value}>
+                    {route.value}
+                  </option>
+                ))}
+                <option value={CUSTOM_ROUTE_VALUE}>
+                  Other / Custom Routes (වෙනත් මාර්ග)
+                </option>
+              </select>
             </div>
             <div className="space-y-3 max-h-[620px] overflow-y-auto pr-1">
-              {tripsList.map((trip) => (
+              {filteredTripsList.map((trip) => (
                 <div
                   key={trip._id}
                   role="button"
@@ -1036,9 +1114,11 @@ const TripManagementPage = () => {
                 </div>
               ))}
 
-              {tripsList.length === 0 && (
+              {filteredTripsList.length === 0 && (
                 <div className="text-center py-12 text-sm text-slate-500 dark:text-slate-400 italic">
-                  No trip session logs found.
+                  {routeFilter === "all"
+                    ? "No trip session logs found."
+                    : "No trip sessions match the selected delivery route."}
                 </div>
               )}
             </div>

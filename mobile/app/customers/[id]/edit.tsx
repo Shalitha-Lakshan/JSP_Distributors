@@ -42,6 +42,7 @@ export default function EditCustomerScreen() {
         name: data.name,
         phone: data.phone || undefined,
         address: data.address || undefined,
+        route: data.route || "",
         customerType: data.customerType
       }),
     onSuccess: (updated) => {
@@ -136,6 +137,7 @@ export default function EditCustomerScreen() {
           name: customer.name,
           phone: customer.phone || "",
           address: customer.address || "",
+          route: customer.route || "",
           customerType: customer.customerType || "retail"
         }}
         onSubmit={handleUpdate}

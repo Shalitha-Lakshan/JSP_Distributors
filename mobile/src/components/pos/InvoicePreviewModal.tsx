@@ -2,7 +2,6 @@ import React, { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Image,
   Modal,
   ScrollView,
   StyleSheet,
@@ -11,6 +10,7 @@ import {
   View
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import Svg, { Path } from "react-native-svg";
 import { Printer, Share2, X } from "lucide-react-native";
 import { Order, Sale } from "../../types";
 import {
@@ -60,6 +60,12 @@ export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({
 
   const isOrder = forceOrder ?? (!("invoiceNo" in doc) && "orderNo" in doc);
   const docNo = "invoiceNo" in doc ? doc.invoiceNo : (doc as Order).orderNo || "";
+  const linkedOrderNo = !isOrder
+    ? doc.orderNo ||
+      (typeof (doc as Sale).orderId === "object" && (doc as Sale).orderId !== null
+        ? ((doc as Sale).orderId as { orderNo?: string }).orderNo || ""
+        : "")
+    : "";
   const documentTitle = isOrder ? "ORDER CONFIRMATION" : "REDISTRIBUTOR SALES INVOICE";
 
   // Customer details
@@ -83,9 +89,18 @@ export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({
 
   // Payment Method & Cheque
   const paymentMethod = (doc.paymentMethod || "cash").toLowerCase();
-  const chequeBank = doc.chequeBank || "-";
+  const isChequePayment = paymentMethod === "cheque";
+  const chequeBank = doc.chequeBank || doc.bankName || "-";
   const chequeNo = doc.chequeNo || "-";
   const chequeDate = doc.chequeDate ? new Date(doc.chequeDate).toLocaleDateString("en-GB") : "-";
+
+  // Market Returns Breakdown
+  const returnList: any[] =
+    Array.isArray(doc.returns) && doc.returns.length > 0
+      ? doc.returns
+      : Array.isArray(doc.returnItems)
+      ? doc.returnItems
+      : [];
 
   // Financial values strictly from backend
   const orderTotal = Number(doc.orderTotal || (doc as any).subtotal || 0);
@@ -213,11 +228,16 @@ export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({
             {/* Header Section */}
             <View style={styles.headerSec}>
               <View style={styles.brandRow}>
-                <Image
-                  source={require("../../../assets/logo.png")}
-                  style={styles.logoImg}
-                  resizeMode="contain"
-                />
+                <Svg width={56} height={38} viewBox="0 0 120 76">
+                  <Path d="M54 50 C40 48 25 45 14 38 C28 36 42 40 54 50 Z" fill="#96c11f" />
+                  <Path d="M55 47 C38 40 24 31 15 19 C32 23 45 33 55 47 Z" fill="#96c11f" />
+                  <Path d="M57 44 C46 31 37 18 33 6 C46 14 54 28 57 44 Z" fill="#96c11f" />
+                  <Path d="M59 44 C56 26 57 12 61 2 C71 14 70 30 59 44 Z" fill="#0095a8" />
+                  <Path d="M62 46 C66 30 76 17 87 10 C86 24 76 37 62 46 Z" fill="#0095a8" />
+                  <Path d="M64 49 C74 37 88 29 102 26 C95 38 81 46 64 49 Z" fill="#0095a8" />
+                  <Path d="M4 46 C18 60 40 60 66 52 C88 45 106 47 116 57 C104 52 88 53 67 60 C41 68 18 67 4 46 Z" fill="#0095a8" />
+                  <Path d="M36 67 C56 64 82 55 110 56 C92 59 68 68 36 67 Z" fill="#96c11f" />
+                </Svg>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.brandTitle}>{documentTitle}</Text>
                   <Text style={styles.brandCompany}>{COMPANY_DETAILS.name}</Text>
@@ -237,6 +257,14 @@ export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({
                   <Text style={styles.metaHeaderLabel}>{isOrder ? "Order No :-" : "Invoice No :-"}</Text>
                   <Text style={styles.metaHeaderVal}>{docNo}</Text>
                 </View>
+                {Boolean(linkedOrderNo) && (
+                  <View style={styles.metaRow}>
+                    <Text style={styles.metaLabel}>Order No</Text>
+                    <Text style={[styles.metaVal, { fontFamily: "monospace", color: "#0f766e" }]}>
+                      {linkedOrderNo}
+                    </Text>
+                  </View>
+                )}
                 <View style={styles.metaRow}>
                   <Text style={styles.metaLabel}>Date</Text>
                   <Text style={styles.metaVal}>{formattedDate}</Text>
@@ -471,22 +499,83 @@ export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({
                   </View>
                 </View>
 
-                <View style={styles.chequeDetails}>
-                  <View style={styles.chequeRow}>
-                    <Text style={styles.chequeLabel}>Bank:</Text>
-                    <Text style={styles.chequeVal}>{paymentMethod === "cheque" ? chequeBank : ""}</Text>
+                {isChequePayment && (
+                  <View style={styles.chequeDetails}>
+                    <View style={styles.chequeRow}>
+                      <Text style={styles.chequeLabel}>Bank:</Text>
+                      <Text style={styles.chequeVal}>{chequeBank}</Text>
+                    </View>
+                    <View style={styles.chequeRow}>
+                      <Text style={styles.chequeLabel}>Cheque No:</Text>
+                      <Text style={[styles.chequeVal, { fontFamily: "monospace" }]}>
+                        {chequeNo}
+                      </Text>
+                    </View>
+                    <View style={styles.chequeRow}>
+                      <Text style={styles.chequeLabel}>Date:</Text>
+                      <Text style={styles.chequeVal}>{chequeDate}</Text>
+                    </View>
                   </View>
-                  <View style={styles.chequeRow}>
-                    <Text style={styles.chequeLabel}>Cheque No:</Text>
-                    <Text style={[styles.chequeVal, { fontFamily: "monospace" }]}>
-                      {paymentMethod === "cheque" ? chequeNo : ""}
-                    </Text>
+                )}
+
+                {(returnList.length > 0 || returnTotalVal > 0) && (
+                  <View style={styles.returnsBreakdownWrap}>
+                    <Text style={styles.returnsBreakdownTitle}>Market Returns Deducted</Text>
+                    {returnList.length > 0 ? (
+                      returnList.map((ret: any, rIdx: number) => {
+                        const rName =
+                          ret.itemName ||
+                          ret.productName ||
+                          ret.product?.displayName ||
+                          ret.product?.name ||
+                          ret.itemCode ||
+                          "Returned Item";
+                        const rQty = Number(ret.quantity || 0);
+                        const rVal = Number(
+                          ret.returnTotal !== undefined && ret.returnTotal !== null
+                            ? ret.returnTotal
+                            : ret.lineTotal !== undefined && ret.lineTotal !== null
+                            ? ret.lineTotal
+                            : rQty * Number(ret.returnPrice || 0)
+                        );
+                        const condRaw = String(ret.condition || "expired").toLowerCase();
+                        const condLabel =
+                          condRaw === "resellable"
+                            ? "Resellable"
+                            : condRaw === "damaged"
+                            ? "Damaged"
+                            : "Expired";
+                        return (
+                          <View key={rIdx} style={styles.returnItemRow}>
+                            <View style={{ flex: 1, paddingRight: 4 }}>
+                              <Text style={styles.returnItemName} numberOfLines={1}>
+                                {rName}
+                              </Text>
+                              <Text style={styles.returnItemMeta}>
+                                {condLabel} • Qty {rQty}
+                              </Text>
+                            </View>
+                            <Text style={styles.returnItemVal}>
+                              Rs.{" "}
+                              {rVal.toLocaleString("en-LK", {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2
+                              })}
+                            </Text>
+                          </View>
+                        );
+                      })
+                    ) : (
+                      <Text style={styles.returnItemVal}>
+                        Return credit: Rs.{" "}
+                        {returnTotalVal.toLocaleString("en-LK", {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2
+                        })}
+                      </Text>
+                    )}
                   </View>
-                  <View style={styles.chequeRow}>
-                    <Text style={styles.chequeLabel}>Date:</Text>
-                    <Text style={styles.chequeVal}>{paymentMethod === "cheque" ? chequeDate : ""}</Text>
-                  </View>
-                </View>
+                )}
               </View>
 
               {/* Totals Side */}
@@ -759,6 +848,7 @@ const styles = StyleSheet.create({
   tableWrap: {
     borderWidth: 1.5,
     borderColor: "#000000",
+    minHeight: 165,
     marginBottom: 0
   },
   tableHeaderRow: {
@@ -853,16 +943,18 @@ const styles = StyleSheet.create({
   },
   bottomSplit: {
     flexDirection: "row",
+    marginTop: 10,
     borderWidth: 1.5,
     borderColor: "#000000",
-    borderTopWidth: 0
+    borderTopWidth: 2,
+    borderTopColor: "#1e293b"
   },
   paymentCol: {
     width: "48%",
     borderRightWidth: 1.5,
     borderRightColor: "#000000",
     padding: 6,
-    justifyContent: "space-between"
+    justifyContent: "flex-start"
   },
   paymentSectionTitle: {
     fontSize: 10,
@@ -923,6 +1015,43 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: "#cbd5e1",
     paddingBottom: 1
+  },
+  returnsBreakdownWrap: {
+    marginTop: 8,
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: "#cbd5e1"
+  },
+  returnsBreakdownTitle: {
+    fontSize: 9,
+    fontWeight: "800",
+    textTransform: "uppercase",
+    color: "#b91c1c",
+    marginBottom: 4
+  },
+  returnItemRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 2,
+    borderBottomWidth: 1,
+    borderBottomColor: "#f1f5f9"
+  },
+  returnItemName: {
+    fontSize: 9,
+    fontWeight: "700",
+    color: Colors.ink
+  },
+  returnItemMeta: {
+    fontSize: 8.5,
+    color: "#64748b",
+    fontWeight: "600"
+  },
+  returnItemVal: {
+    fontSize: 9,
+    fontWeight: "700",
+    fontFamily: "monospace",
+    color: "#b91c1c"
   },
   totalsCol: {
     width: "52%"

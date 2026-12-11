@@ -93,12 +93,14 @@ const createSale = async (req, res) => {
     discountPercent,
     paidAmount = 0,
     paymentMethod = "cash",
-    chequeBank,
+    chequeBank: bodyChequeBank,
+    bankName,
     chequeNo,
     chequeDate,
     customer,
     saleType = "walk-in"
   } = req.body;
+  const chequeBank = bodyChequeBank || bankName;
 
   try {
     // 1. Check if the current user has an active trip session
@@ -216,6 +218,7 @@ const listSales = async (req, res) => {
     .populate("customer", "name phone address customerType")
     .populate("cashier", "name")
     .populate("tripId", "route")
+    .populate("orderId", "orderNo")
     .sort({ createdAt: -1 });
   return res.json(sales);
 };
@@ -224,7 +227,8 @@ const getSale = async (req, res) => {
   const sale = await Sale.findById(req.params.id)
     .populate("customer", "name phone address customerType")
     .populate("cashier", "name")
-    .populate("tripId", "route");
+    .populate("tripId", "route")
+    .populate("orderId", "orderNo");
   if (!sale) {
     return res.status(404).json({ message: "Sale not found" });
   }
@@ -235,7 +239,8 @@ const getSaleByInvoice = async (req, res) => {
   const sale = await Sale.findOne({ invoiceNo: req.params.invoiceNo })
     .populate("customer", "name phone address customerType")
     .populate("cashier", "name")
-    .populate("tripId", "route");
+    .populate("tripId", "route")
+    .populate("orderId", "orderNo");
   if (!sale) {
     return res.status(404).json({ message: "Sale not found" });
   }

@@ -561,7 +561,7 @@ const listOrders = async (req, res) => {
     .populate("tripId", "route")
     .populate({ path: "items.productId", select: "supplier currentSellingPrice currentBillingPrice displayName itemCode" })
     .populate({ path: "items.usedBatches.batchId", select: "sellingPrice billingPrice batchNo" })
-    .populate("saleId", "paymentMethod status invoiceNo")
+    .populate("saleId", "paymentMethod status invoiceNo chequeBank chequeNo chequeDate")
     .sort({ createdAt: -1 });
   return res.json(orders);
 };
@@ -573,7 +573,7 @@ const getOrder = async (req, res) => {
     .populate("tripId", "route")
     .populate({ path: "items.productId", select: "supplier currentSellingPrice currentBillingPrice displayName itemCode" })
     .populate({ path: "items.usedBatches.batchId", select: "sellingPrice billingPrice batchNo" })
-    .populate("saleId", "paymentMethod status invoiceNo");
+    .populate("saleId", "paymentMethod status invoiceNo chequeBank chequeNo chequeDate");
 
   if (!order) {
     return res.status(404).json({ message: "Order not found" });
@@ -1065,10 +1065,12 @@ const deliverOrder = async (req, res) => {
     discountPercent,
     paidAmount = 0,
     paymentMethod,
-    chequeBank,
+    chequeBank: bodyChequeBank,
+    bankName,
     chequeNo,
     chequeDate
   } = req.body;
+  const chequeBank = bodyChequeBank || bankName;
   const order = await Order.findById(req.params.id);
 
   if (!order) {
@@ -1381,6 +1383,13 @@ const deliverOrder = async (req, res) => {
     order.dueAmount = sale.dueAmount;
     order.stockReserved = false;
     await order.save();
+
+    await sale.populate([
+      { path: "customer", select: "name phone address customerType" },
+      { path: "cashier", select: "name" },
+      { path: "tripId", select: "route" },
+      { path: "orderId", select: "orderNo" }
+    ]);
 
     return res.json({ order, sale });
   } catch (err) {

@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../api/client";
+import {
+  CUSTOM_ROUTE_OPTION,
+  CUSTOM_ROUTE_VALUE,
+  OFFICIAL_DELIVERY_ROUTES,
+  isOfficialRoute
+} from "../constants/routes";
 
 const formatCurrency = (value) =>
   `Rs. ${Number(value || 0).toLocaleString("en-LK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -55,6 +61,7 @@ const CustomersPage = () => {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
+  const [routeFilter, setRouteFilter] = useState("all");
   const [showForm, setShowForm] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -62,6 +69,8 @@ const CustomersPage = () => {
     name: "",
     phone: "",
     address: "",
+    routeSelection: "",
+    customRoute: "",
     customerType: "retail",
     status: "active"
   });
@@ -95,14 +104,23 @@ const CustomersPage = () => {
     return customers.filter((customer) => {
       const matchesSearch =
         !query ||
-        `${customer.name} ${customer.phone || ""}`.toLowerCase().includes(query);
+        `${customer.name} ${customer.phone || ""} ${customer.route || ""} ${customer.address || ""}`
+          .toLowerCase()
+          .includes(query);
       const matchesStatus =
         statusFilter === "all" ? true : customer.status === statusFilter;
       const matchesType =
         typeFilter === "all" ? true : customer.customerType === typeFilter;
-      return matchesSearch && matchesStatus && matchesType;
+      const customerRoute = (customer.route || "").trim();
+      const matchesRoute =
+        routeFilter === "all"
+          ? true
+          : routeFilter === CUSTOM_ROUTE_VALUE
+          ? Boolean(customerRoute) && !isOfficialRoute(customerRoute)
+          : customerRoute === routeFilter;
+      return matchesSearch && matchesStatus && matchesType && matchesRoute;
     });
-  }, [customers, search, statusFilter, typeFilter]);
+  }, [customers, search, statusFilter, typeFilter, routeFilter]);
 
   const stats = useMemo(() => {
     const total = customers.length;
@@ -121,6 +139,8 @@ const CustomersPage = () => {
       name: "",
       phone: "",
       address: "",
+      routeSelection: "",
+      customRoute: "",
       customerType: "retail",
       status: "active"
     });
@@ -130,11 +150,20 @@ const CustomersPage = () => {
   };
 
   const openEdit = (customer) => {
+    const existingRoute = (customer.route || "").trim();
+    const routeSelection = !existingRoute
+      ? ""
+      : isOfficialRoute(existingRoute)
+      ? existingRoute
+      : CUSTOM_ROUTE_VALUE;
+
     setEditingCustomer(customer);
     setFormData({
       name: customer.name || "",
       phone: customer.phone || "",
       address: customer.address || "",
+      routeSelection,
+      customRoute: routeSelection === CUSTOM_ROUTE_VALUE ? existingRoute : "",
       customerType: customer.customerType || "retail",
       status: customer.status || "active"
     });
@@ -163,12 +192,23 @@ const CustomersPage = () => {
       return;
     }
 
+    if (formData.routeSelection === CUSTOM_ROUTE_VALUE && !formData.customRoute.trim()) {
+      setError("Please enter a custom route name.");
+      return;
+    }
+
+    const resolvedRoute =
+      formData.routeSelection === CUSTOM_ROUTE_VALUE
+        ? formData.customRoute.trim()
+        : formData.routeSelection;
+
     setSaving(true);
     try {
       const payload = {
         name: formData.name.trim(),
         phone: formData.phone.trim() || undefined,
         address: formData.address.trim() || undefined,
+        route: resolvedRoute || "",
         customerType: formData.customerType,
         status: formData.status
       };
@@ -314,6 +354,26 @@ const CustomersPage = () => {
             </select>
           </div>
 
+          {/* Route Select dropdown */}
+          <div className="w-full sm:w-60">
+            <select
+              aria-label="Filter customers by delivery route"
+              className="w-full rounded-xl border border-slatewash px-3 py-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-ink/10 focus:border-ink transition bg-white text-ink/80"
+              value={routeFilter}
+              onChange={(event) => setRouteFilter(event.target.value)}
+            >
+              <option value="all">All Routes (සියලුම මාර්ග)</option>
+              {OFFICIAL_DELIVERY_ROUTES.map((route) => (
+                <option key={route.id} value={route.value}>
+                  {route.value}
+                </option>
+              ))}
+              <option value={CUSTOM_ROUTE_VALUE}>
+                Other / Custom Routes (වෙනත් මාර්ග)
+              </option>
+            </select>
+          </div>
+
           <div className="text-xs font-bold text-ink/40 ml-auto shrink-0 uppercase tracking-wider">
             {filteredCustomers.length} Records Found
           </div>
@@ -380,6 +440,15 @@ const CustomersPage = () => {
                     </svg>
                     <span className="line-clamp-2 leading-relaxed">{customer.address || <span className="text-ink/30 italic">No address registered</span>}</span>
                   </div>
+
+                  {/* Delivery Route */}
+                  {customer.route && (
+                    <div className="flex items-center gap-2 pt-0.5">
+                      <span className="inline-flex items-center rounded-md bg-teal-50 border border-teal-200 px-2 py-0.5 text-[11px] font-semibold text-teal-800 truncate max-w-full">
+                        {customer.route}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Outstanding balance section */}
@@ -539,6 +608,45 @@ const CustomersPage = () => {
                   </div>
                 )}
 
+                {/* Delivery Route / Area select */}
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold text-ink/60 uppercase">
+                    Delivery Route / Area (බෙදාහැරීමේ මාර්ගය)
+                  </label>
+                  <select
+                    className="mt-1.5 w-full rounded-xl border border-slatewash px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ink/10 focus:border-ink transition bg-white text-ink/80"
+                    name="routeSelection"
+                    value={formData.routeSelection}
+                    onChange={handleFormChange}
+                  >
+                    <option value="">-- Select Delivery Route (Optional) --</option>
+                    {OFFICIAL_DELIVERY_ROUTES.map((route) => (
+                      <option key={route.id} value={route.value}>
+                        {route.value}
+                      </option>
+                    ))}
+                    <option value={CUSTOM_ROUTE_VALUE}>
+                      {CUSTOM_ROUTE_OPTION.english} ({CUSTOM_ROUTE_OPTION.sinhala})
+                    </option>
+                  </select>
+                </div>
+
+                {formData.routeSelection === CUSTOM_ROUTE_VALUE && (
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-ink/60 uppercase">
+                      Custom Route Name (වෙනත් මාර්ගයේ නම) *
+                    </label>
+                    <input
+                      className="mt-1.5 w-full rounded-xl border border-slatewash px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ink/10 focus:border-ink transition bg-white"
+                      name="customRoute"
+                      value={formData.customRoute}
+                      onChange={handleFormChange}
+                      placeholder="Enter custom route name..."
+                      required
+                    />
+                  </div>
+                )}
+
                 {/* Address textarea */}
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-bold text-ink/60 uppercase">Location Address</label>
@@ -548,7 +656,7 @@ const CustomersPage = () => {
                     name="address"
                     value={formData.address}
                     onChange={handleFormChange}
-                    placeholder="e.g. 123 Galle Road, Colombo 03"
+                    placeholder="e.g. No. 45, Main Street, Padaviya"
                   />
                 </div>
               </div>
