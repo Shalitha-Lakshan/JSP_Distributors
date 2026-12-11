@@ -17,6 +17,7 @@ import {
 } from "recharts";
 import api from "../api/client";
 import ForceEndTripModal from "../components/ForceEndTripModal";
+import TodayActionChecklist from "../components/TodayActionChecklist";
 
 const formatCurrency = (value) => `Rs. ${Number(value || 0).toLocaleString("en-LK")}`;
 const formatNumber = (value) => Number(value || 0).toLocaleString("en-LK");
@@ -333,6 +334,12 @@ const AdminDashboardPage = () => {
         </div>
       )}
 
+      {/* ── TODAY'S ACTION CHECKLIST (අද කළ යුතු වැඩ) ────────────────────────── */}
+      <TodayActionChecklist
+        showUserApprovals={true}
+        pendingUsersCount={pendingUsers.length}
+      />
+
       {/* ── CORE FINANCIALS / EXECUTIVE METRIC INDICATORS ──────────────────────── */}
       <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-6">
         
@@ -341,11 +348,11 @@ const AdminDashboardPage = () => {
           <div className="absolute top-4 right-4 p-2 bg-indigo-50 rounded-xl text-indigo-600">
             {Icons.sales}
           </div>
-          <span className="text-[10px] font-bold text-ink/40 uppercase tracking-wider block">Total Net Sales</span>
+          <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider block">Total Net Sales</span>
           <span className="text-lg font-black text-ink block mt-3 leading-none">
             {formatCurrency(tripMetrics.sales)}
           </span>
-          <p className="text-[10px] text-ink/50 mt-3.5 leading-tight font-medium">
+          <p className="text-xs text-slate-600 dark:text-slate-300 mt-3.5 leading-snug font-medium">
             Gross dispatches minus returned goods.
           </p>
         </div>
@@ -355,11 +362,11 @@ const AdminDashboardPage = () => {
           <div className="absolute top-4 right-4 p-2 bg-emerald-50 rounded-xl text-emerald-600">
             {Icons.cash}
           </div>
-          <span className="text-[10px] font-bold text-ink/40 uppercase tracking-wider block">Cash Collected</span>
+          <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider block">Cash Collected</span>
           <span className="text-lg font-black text-emerald-800 block mt-3 leading-none">
             {formatCurrency(tripMetrics.cash)}
           </span>
-          <p className="text-[10px] text-ink/50 mt-3.5 leading-tight font-medium">
+          <p className="text-xs text-slate-600 dark:text-slate-300 mt-3.5 leading-snug font-medium">
             Cash + Cheque values in warehouse vault.
           </p>
         </div>
@@ -369,11 +376,11 @@ const AdminDashboardPage = () => {
           <div className="absolute top-4 right-4 p-2 bg-orange-50 rounded-xl text-orange-600">
             {Icons.pending}
           </div>
-          <span className="text-[10px] font-bold text-ink/40 uppercase tracking-wider block">New Market Debt</span>
+          <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider block">New Market Debt</span>
           <span className="text-lg font-black text-orange-700 block mt-3 leading-none">
             {formatCurrency(tripMetrics.pending)}
           </span>
-          <p className="text-[10px] text-ink/50 mt-3.5 leading-tight font-medium">
+          <p className="text-xs text-slate-600 dark:text-slate-300 mt-3.5 leading-snug font-medium">
             Unpaid invoices generated during window.
           </p>
         </div>
@@ -383,11 +390,11 @@ const AdminDashboardPage = () => {
           <div className="absolute top-4 right-4 p-2 bg-red-50 rounded-xl text-red-600">
             {Icons.expenses}
           </div>
-          <span className="text-[10px] font-bold text-ink/40 uppercase tracking-wider block">Trip Expenses</span>
+          <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider block">Trip Expenses</span>
           <span className="text-lg font-black text-red-600 block mt-3 leading-none">
             {formatCurrency(tripMetrics.expenses)}
           </span>
-          <p className="text-[10px] text-ink/50 mt-3.5 leading-tight font-medium">
+          <p className="text-xs text-slate-600 dark:text-slate-300 mt-3.5 leading-snug font-medium">
             Fuel, rep batta, and vehicle meal costs.
           </p>
         </div>
@@ -403,11 +410,11 @@ const AdminDashboardPage = () => {
           <div className="absolute top-4 right-4 p-2 bg-white/20 rounded-xl text-white">
             {Icons.netCash}
           </div>
-          <span className="text-[10px] font-semibold text-white/80 uppercase tracking-wider block">Net Cash Flow</span>
+          <span className="text-xs font-bold text-white/95 uppercase tracking-wider block">Net Cash Flow</span>
           <span className="text-xl font-black block mt-3 leading-none tracking-tight">
             {formatCurrency(tripMetrics.netCash)}
           </span>
-          <p className="text-[10px] text-white/70 mt-3.5 leading-tight font-medium">
+          <p className="text-xs text-white/90 mt-3.5 leading-snug font-medium">
             {tripMetrics.netCash >= 0 ? "Surplus operational cash" : "Deficit / negative cash warning"}
           </p>
         </div>
@@ -417,11 +424,11 @@ const AdminDashboardPage = () => {
           <div className="absolute top-4 right-4 p-2 bg-indigo-50 rounded-xl text-indigo-600">
             {Icons.globalDebt}
           </div>
-          <span className="text-[10px] font-bold text-ink/40 uppercase tracking-wider block">Global Debt Risk</span>
+          <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider block">Global Debt Risk</span>
           <span className="text-lg font-black text-indigo-900 block mt-3 leading-none">
             {formatCurrency(secondaryStats.outstanding)}
           </span>
-          <p className="text-[10px] text-ink/50 mt-3.5 leading-tight font-medium">
+          <p className="text-xs text-slate-600 dark:text-slate-300 mt-3.5 leading-snug font-medium">
             Total ledger outstanding in market.
           </p>
         </div>
@@ -451,7 +458,7 @@ const AdminDashboardPage = () => {
           {pendingUsers.length > 0 ? (
             <div className="overflow-x-auto">
               <table className="min-w-full text-left text-xs">
-                <thead className="text-[10px] uppercase text-ink/40 tracking-wider font-bold border-b border-slatewash">
+                <thead className="text-xs uppercase text-slate-600 dark:text-slate-300 tracking-wider font-bold border-b border-slatewash">
                   <tr>
                     <th className="pb-3 pr-4">Applicant Name</th>
                     <th className="pb-3 pr-4">Email Address</th>
@@ -604,7 +611,7 @@ const AdminDashboardPage = () => {
                   </ResponsiveContainer>
                 </div>
                 <div className="space-y-3">
-                  <h4 className="text-xs font-bold text-ink/40 uppercase tracking-wider border-b border-slatewash pb-2">Collections Structure</h4>
+                  <h4 className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider border-b border-slatewash pb-2">Collections Structure</h4>
                   {paymentMixPieData.map((item) => (
                     <div key={item.name} className="flex items-center justify-between text-xs">
                       <div className="flex items-center gap-2">
@@ -623,7 +630,7 @@ const AdminDashboardPage = () => {
 
             {activeChartTab === "leaderboard" && (
               <div className="h-full overflow-y-auto space-y-3 pr-2">
-                <h4 className="text-xs font-bold text-ink/40 uppercase tracking-wider border-b border-slatewash pb-2">Top Performing Field Reps</h4>
+                <h4 className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider border-b border-slatewash pb-2">Top Performing Field Reps</h4>
                 {leaderboardData.map((rep, idx) => (
                   <div key={rep.name} className="flex items-center justify-between rounded-xl border border-slatewash/50 p-3 bg-slatewash/10 hover:bg-slatewash/20 transition duration-150">
                     <div className="flex items-center gap-3">
@@ -666,7 +673,7 @@ const AdminDashboardPage = () => {
 
             {/* Active dispatches list */}
             <div className="space-y-3.5 max-h-[300px] overflow-y-auto pr-1">
-              <h4 className="text-[10px] font-bold text-ink/40 uppercase tracking-wider">Active Representatives ({dashboard.activeTripsCount})</h4>
+              <h4 className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Active Representatives ({dashboard.activeTripsCount})</h4>
               
               {dashboard.activeTrips?.map((trip) => (
                 <div key={trip._id || trip.tripNo} className="rounded-xl border border-slatewash p-3.5 bg-slatewash/5 relative overflow-hidden">
@@ -772,7 +779,7 @@ const AdminDashboardPage = () => {
             
             {/* Capital Valuation Card */}
             <div className="rounded-2xl border border-slatewash/60 bg-slatewash/10 p-4 relative overflow-hidden">
-              <span className="text-[9px] font-bold text-ink/40 uppercase tracking-widest block">Total Asset Valuation</span>
+              <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-widest block">Total Asset Valuation</span>
               <span className="text-2xl font-black text-ink mt-2 block leading-none">
                 {formatCurrency(secondaryStats.stockBillingValue)}
               </span>
@@ -786,7 +793,7 @@ const AdminDashboardPage = () => {
 
             {/* Expiry Risk Exposure Timeline */}
             <div className="rounded-2xl border border-slatewash/60 bg-slatewash/10 p-4 space-y-3.5">
-              <span className="text-[9px] font-bold text-ink/40 uppercase tracking-widest block">Expiration Exposure Timeline</span>
+              <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-widest block">Expiration Exposure Timeline</span>
               
               <div className="space-y-2.5">
                 <div>
@@ -1000,7 +1007,7 @@ const AdminDashboardPage = () => {
         <div className="overflow-x-auto">
           {activeTab === "sales" && (
             <table className="min-w-full text-left text-xs">
-              <thead className="text-[10px] uppercase text-ink/40 tracking-wider font-bold border-b border-slatewash">
+              <thead className="text-xs uppercase text-slate-600 dark:text-slate-300 tracking-wider font-bold border-b border-slatewash">
                 <tr>
                   <th className="pb-3 pr-4">Invoice No</th>
                   <th className="pb-3 pr-4">Customer Name</th>
@@ -1036,7 +1043,7 @@ const AdminDashboardPage = () => {
 
           {activeTab === "payments" && (
             <table className="min-w-full text-left text-xs">
-              <thead className="text-[10px] uppercase text-ink/40 tracking-wider font-bold border-b border-slatewash">
+              <thead className="text-xs uppercase text-slate-600 dark:text-slate-300 tracking-wider font-bold border-b border-slatewash">
                 <tr>
                   <th className="pb-3 pr-4">Receipt No</th>
                   <th className="pb-3 pr-4">Customer Name</th>
@@ -1070,7 +1077,7 @@ const AdminDashboardPage = () => {
 
           {activeTab === "returns" && (
             <table className="min-w-full text-left text-xs">
-              <thead className="text-[10px] uppercase text-ink/40 tracking-wider font-bold border-b border-slatewash">
+              <thead className="text-xs uppercase text-slate-600 dark:text-slate-300 tracking-wider font-bold border-b border-slatewash">
                 <tr>
                   <th className="pb-3 pr-4">Return Receipt</th>
                   <th className="pb-3 pr-4">Customer Name</th>

@@ -12,7 +12,8 @@ const {
   getInspectionHistory,
   getReturnsSummary,
   getMonthlySupplierSummary,
-  receiveReturnsAtWarehouse
+  receiveReturnsAtWarehouse,
+  updateSupplierReturnStatus
 } = require("../controllers/returnController");
 const { requireAuth, requireRole } = require("../middleware/auth");
 
@@ -76,6 +77,13 @@ router.post(
   requireAuth,
   requireRole(["admin", "manager"]),
   dispatchToSupplier
+);
+
+router.patch(
+  "/supplier-returns/:id/status",
+  requireAuth,
+  requireRole(["admin", "manager"]),
+  updateSupplierReturnStatus
 );
 
 module.exports = router;
