@@ -22,6 +22,10 @@ export interface OfflineOrderRow {
   estimatedSubtotal: number;
   estimatedDiscount: number;
   estimatedTotal: number;
+  paymentMethod: string | null;
+  chequeBank: string | null;
+  chequeNo: string | null;
+  chequeDate: string | null;
   syncStatus: string;
   idempotencyKey: string;
   lastSyncAttemptAt: string | null;
@@ -67,10 +71,11 @@ export const offlineOrdersRepository = {
           id, draftNo, userId, tripId, tripNo, tripRoute,
           customerId, customerName, customerPhone, customerType,
           discountPercent, estimatedSubtotal, estimatedDiscount, estimatedTotal,
+          paymentMethod, chequeBank, chequeNo, chequeDate,
           syncStatus, idempotencyKey, lastSyncAttemptAt, lastSyncError,
           conflictDetails, proposedReturns, confirmedOrderId, confirmedOrderNo, confirmedAt,
           createdAt, updatedAt
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           draft.id,
           draft.draftNo,
@@ -86,6 +91,10 @@ export const offlineOrdersRepository = {
           draft.estimatedSubtotal,
           draft.estimatedDiscount,
           draft.estimatedTotal,
+          draft.paymentMethod || null,
+          draft.chequeBank || null,
+          draft.chequeNo || null,
+          draft.chequeDate || null,
           draft.syncStatus || "draft",
           draft.idempotencyKey,
           draft.lastSyncAttemptAt || null,
@@ -205,6 +214,10 @@ export const offlineOrdersRepository = {
       estimatedSubtotal: row.estimatedSubtotal,
       estimatedDiscount: row.estimatedDiscount,
       estimatedTotal: row.estimatedTotal,
+      paymentMethod: row.paymentMethod || undefined,
+      chequeBank: row.chequeBank || undefined,
+      chequeNo: row.chequeNo || undefined,
+      chequeDate: row.chequeDate || undefined,
       syncStatus: row.syncStatus as OfflineOrderSyncStatus,
       idempotencyKey: row.idempotencyKey,
       lastSyncAttemptAt: row.lastSyncAttemptAt || undefined,
@@ -275,6 +288,10 @@ export const offlineOrdersRepository = {
       estimatedSubtotal: row.estimatedSubtotal,
       estimatedDiscount: row.estimatedDiscount,
       estimatedTotal: row.estimatedTotal,
+      paymentMethod: row.paymentMethod || undefined,
+      chequeBank: row.chequeBank || undefined,
+      chequeNo: row.chequeNo || undefined,
+      chequeDate: row.chequeDate || undefined,
       syncStatus: row.syncStatus as OfflineOrderSyncStatus,
       idempotencyKey: row.idempotencyKey,
       lastSyncAttemptAt: row.lastSyncAttemptAt || undefined,
@@ -341,6 +358,27 @@ export const offlineOrdersRepository = {
     params.push(userId, draftId);
 
     await db.runAsync(sql, params);
+  },
+
+  /**
+   * Reassign an offline draft from an older/closed trip to the rep's current active trip.
+   */
+  async reassignDraftTrip(
+    userId: string,
+    draftId: string,
+    trip: { id: string; tripNo: string; route: string }
+  ): Promise<void> {
+    const db = await getDatabase();
+    if (!db || !userId || !draftId) return;
+
+    const now = new Date().toISOString();
+    await db.runAsync(
+      `UPDATE offline_orders
+       SET tripId = ?, tripNo = ?, tripRoute = ?, syncStatus = 'ready_to_sync',
+           lastSyncError = NULL, conflictDetails = NULL, updatedAt = ?
+       WHERE userId = ? AND id = ?`,
+      [trip.id, trip.tripNo, trip.route, now, userId, draftId]
+    );
   },
 
   /**

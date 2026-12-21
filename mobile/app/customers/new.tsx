@@ -62,6 +62,7 @@ export default function AddCustomerScreen() {
       name: formData.name,
       phone: formData.phone || undefined,
       address: formData.address || undefined,
+      route: formData.route || undefined,
       customerType: formData.customerType
     });
   };

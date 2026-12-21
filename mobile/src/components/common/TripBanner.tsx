@@ -45,12 +45,14 @@ export const TripBanner: React.FC<TripBannerProps> = ({ trip, onStartTripPress }
     <View style={styles.activeContainer}>
       <View style={styles.activeHeader}>
         <View style={styles.routeBadge}>
-          <MapPin size={14} color={Colors.textInverse} style={{ marginRight: 4 }} />
-          <Text style={styles.routeText}>{trip.route}</Text>
+          <MapPin size={14} color={Colors.textInverse} style={{ marginRight: 4, flexShrink: 0 }} />
+          <Text style={styles.routeText} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.2}>
+            {trip.route}
+          </Text>
         </View>
         <View style={styles.statusPill}>
           <View style={styles.activeDot} />
-          <Text style={styles.statusText}>Active Shift</Text>
+          <Text style={styles.statusText} numberOfLines={1} maxFontSizeMultiplier={1.15}>Active Shift</Text>
         </View>
       </View>
 
@@ -146,6 +148,9 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md
   },
   routeBadge: {
+    flex: 1,
+    flexShrink: 1,
+    marginRight: Spacing.sm,
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: "rgba(255, 255, 255, 0.15)",
@@ -154,11 +159,13 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.full
   },
   routeText: {
+    flexShrink: 1,
     color: Colors.textInverse,
     fontSize: Typography.sm,
     fontWeight: "700"
   },
   statusPill: {
+    flexShrink: 0,
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: "#d1fae5",

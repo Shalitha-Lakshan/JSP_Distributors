@@ -402,6 +402,7 @@ const styles = StyleSheet.create({
   },
   filtersRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between",
     alignItems: "center",
     marginVertical: Spacing.xs,
@@ -433,6 +434,7 @@ const styles = StyleSheet.create({
   },
   methodChips: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 4
   },
   methodChip: {

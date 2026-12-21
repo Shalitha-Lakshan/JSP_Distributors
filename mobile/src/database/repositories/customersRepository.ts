@@ -7,6 +7,7 @@ export interface CachedCustomerRow {
   name: string;
   phone: string | null;
   address: string | null;
+  route: string | null;
   customerType: string;
   creditLimit: number;
   creditDays: number;
@@ -31,15 +32,16 @@ export const customersRepository = {
       for (const c of customers) {
         await db.runAsync(
           `INSERT OR REPLACE INTO cached_customers (
-            id, userId, name, phone, address, customerType,
+            id, userId, name, phone, address, route, customerType,
             creditLimit, creditDays, outstandingBalance, status, lastSyncedAt
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             c._id,
             userId,
             c.name,
             c.phone || null,
             c.address || null,
+            c.route || null,
             c.customerType || "retail",
             c.creditLimit || 0,
             30,
@@ -53,13 +55,14 @@ export const customersRepository = {
   },
 
   /**
-   * Query cached customers for a specific user with optional search and type filtering.
+   * Query cached customers for a specific user with optional search, route, and type filtering.
    */
   async getCustomers(
     userId: string,
     filters?: {
       search?: string;
       customerType?: string;
+      route?: string;
     }
   ): Promise<Customer[]> {
     const db = await getDatabase();
@@ -73,10 +76,15 @@ export const customersRepository = {
       params.push(filters.customerType);
     }
 
+    if (filters?.route && filters.route !== "all") {
+      sql += ` AND route = ?`;
+      params.push(filters.route);
+    }
+
     if (filters?.search && filters.search.trim()) {
       const searchPattern = `%${filters.search.trim().toLowerCase()}%`;
-      sql += ` AND (LOWER(name) LIKE ? OR LOWER(phone) LIKE ?)`;
-      params.push(searchPattern, searchPattern);
+      sql += ` AND (LOWER(name) LIKE ? OR LOWER(phone) LIKE ? OR LOWER(route) LIKE ?)`;
+      params.push(searchPattern, searchPattern, searchPattern);
     }
 
     sql += ` ORDER BY name ASC`;
@@ -88,6 +96,7 @@ export const customersRepository = {
       name: r.name,
       phone: r.phone || undefined,
       address: r.address || undefined,
+      route: r.route || undefined,
       customerType: r.customerType as CustomerType,
       creditLimit: r.creditLimit,
       outstandingBalance: r.outstandingBalance,
@@ -114,6 +123,7 @@ export const customersRepository = {
       name: row.name,
       phone: row.phone || undefined,
       address: row.address || undefined,
+      route: row.route || undefined,
       customerType: row.customerType as CustomerType,
       creditLimit: row.creditLimit,
       outstandingBalance: row.outstandingBalance,

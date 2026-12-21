@@ -1,5 +1,12 @@
 @media print {
   body * { visibility: hidden; }
   .printable-invoice, .printable-invoice * { visibility: visible; }
-  .printable-invoice { position: absolute; left: 0; top: 0; width: 100%; }
+  .printable-invoice {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
 }

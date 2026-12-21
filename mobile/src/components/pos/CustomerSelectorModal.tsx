@@ -6,6 +6,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -16,10 +17,19 @@ import { useQuery } from "@tanstack/react-query";
 import { Check, Plus, Search, UserCheck, Users, X } from "lucide-react-native";
 import { useRouter } from "expo-router";
 import { fetchCustomers } from "../../api/customers";
+import { cacheManager } from "../../database/cacheManager";
+import { customersRepository } from "../../database/repositories/customersRepository";
+import { useAuthStore } from "../../store/authStore";
+import { assertOnline } from "../../utils/networkGuard";
 import { Customer } from "../../types";
 import { Badge } from "../common/Badge";
 import { useResponsive } from "../../hooks/useResponsive";
 import { BorderRadius, Colors, Spacing, Typography, useAppTheme } from "../../theme/colors";
+import {
+  CUSTOM_ROUTE_VALUE,
+  OFFICIAL_DELIVERY_ROUTES,
+  isOfficialRoute
+} from "../../constants/routes";
 
 interface CustomerSelectorModalProps {
   visible: boolean;
@@ -43,10 +53,12 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
   allowWalkIn = true
 }) => {
   const router = useRouter();
+  const user = useAuthStore((state) => state.user);
   const { theme, isDark } = useAppTheme();
   const insets = useSafeAreaInsets();
   const { isTablet, modalMaxWidth } = useResponsive();
   const [search, setSearch] = useState("");
+  const [selectedRoute, setSelectedRoute] = useState<string>("all");
 
   const {
     data: customers = [],
@@ -54,21 +66,47 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
     isError,
     refetch
   } = useQuery<Customer[]>({
-    queryKey: ["customers"],
-    queryFn: fetchCustomers,
+    queryKey: ["customers", user?.id],
+    queryFn: async () => {
+      try {
+        const liveCustomers = await fetchCustomers();
+        if (user?.id && liveCustomers.length > 0) {
+          cacheManager.cacheCustomers(user.id, liveCustomers).catch(() => {});
+        }
+        return liveCustomers;
+      } catch (err) {
+        if (user?.id) {
+          const cached = await customersRepository.getCustomers(user.id);
+          if (cached.length > 0) {
+            return cached;
+          }
+        }
+        throw err;
+      }
+    },
     staleTime: 5 * 60 * 1000
   });
 
   const filteredCustomers = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return customers;
-    return customers.filter(
-      (c) =>
+    return customers.filter((c) => {
+      if (selectedRoute !== "all") {
+        const custRoute = (c.route || "").trim();
+        if (selectedRoute === CUSTOM_ROUTE_VALUE) {
+          if (!custRoute || isOfficialRoute(custRoute)) return false;
+        } else if (custRoute !== selectedRoute) {
+          return false;
+        }
+      }
+      if (!q) return true;
+      return (
         c.name.toLowerCase().includes(q) ||
         (c.phone && c.phone.toLowerCase().includes(q)) ||
-        (c.address && c.address.toLowerCase().includes(q))
-    );
-  }, [customers, search]);
+        (c.address && c.address.toLowerCase().includes(q)) ||
+        (c.route && c.route.toLowerCase().includes(q))
+      );
+    });
+  }, [customers, search, selectedRoute]);
 
   const handleSelectWalkIn = () => {
     onSelect(null);
@@ -119,6 +157,9 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
               <Pressable
                 onPress={() => {
+                  if (!assertOnline("Customer Registration")) {
+                    return;
+                  }
                   onClose();
                   router.push("/customers/new");
                 }}
@@ -161,6 +202,60 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
                 </Pressable>
               )}
             </View>
+
+            {/* Route Filter Chips */}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 6, paddingTop: 8 }}
+            >
+              <Pressable
+                onPress={() => setSelectedRoute("all")}
+                style={[
+                  styles.routeChip,
+                  { borderColor: theme.border, backgroundColor: theme.surfaceSubtle },
+                  selectedRoute === "all" && { backgroundColor: theme.primary, borderColor: theme.primary }
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.routeChipText,
+                    { color: theme.textSecondary },
+                    selectedRoute === "all" && { color: isDark ? "#0b1220" : "#ffffff", fontWeight: "700" }
+                  ]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.2}
+                >
+                  All Routes
+                </Text>
+              </Pressable>
+              {OFFICIAL_DELIVERY_ROUTES.map((r) => {
+                const active = selectedRoute === r.value;
+                return (
+                  <Pressable
+                    key={r.id}
+                    onPress={() => setSelectedRoute(active ? "all" : r.value)}
+                    style={[
+                      styles.routeChip,
+                      { borderColor: theme.border, backgroundColor: theme.surfaceSubtle },
+                      active && { backgroundColor: theme.primary, borderColor: theme.primary }
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.routeChipText,
+                        { color: theme.textSecondary },
+                        active && { color: isDark ? "#0b1220" : "#ffffff", fontWeight: "700" }
+                      ]}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={1.2}
+                    >
+                      {r.english}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
           </View>
 
           {/* Customer List */}
@@ -231,6 +326,14 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
                       <Text style={[styles.contactText, { color: theme.textSecondary }]}>
                         {[item.phone, item.address].filter(Boolean).join(" • ")}
                       </Text>
+                    ) : null}
+
+                    {item.route ? (
+                      <View style={styles.customerRoutePill}>
+                        <Text style={styles.customerRoutePillText} numberOfLines={1}>
+                          {item.route}
+                        </Text>
+                      </View>
                     ) : null}
 
                     {/* Financial details */}
@@ -349,6 +452,29 @@ const styles = StyleSheet.create({
     height: "100%",
     fontSize: Typography.sm,
     color: Colors.textPrimary
+  },
+  routeChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: BorderRadius.full,
+    borderWidth: 1
+  },
+  routeChipText: {
+    fontSize: 11,
+    fontWeight: "600"
+  },
+  customerRoutePill: {
+    alignSelf: "flex-start",
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: BorderRadius.sm,
+    marginTop: 4,
+    marginBottom: 2,
+    borderWidth: 1
+  },
+  customerRoutePillText: {
+    fontSize: 11,
+    fontWeight: "700"
   },
   listContent: {
     paddingHorizontal: Spacing.base,

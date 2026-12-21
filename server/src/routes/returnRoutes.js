@@ -25,15 +25,25 @@ router.get("/active", requireAuth, getActiveTripReturns);
 
 // Summaries & Aggregations
 router.get("/summary", requireAuth, getReturnsSummary);
-router.get("/monthly-supplier-summary", requireAuth, getMonthlySupplierSummary);
+router.get(
+  "/monthly-supplier-summary",
+  requireAuth,
+  requireRole(["admin", "manager"]),
+  getMonthlySupplierSummary
+);
 
 // Sales Rep & Field Returns
 router.get("/", requireAuth, getCustomerReturns);
 router.post("/", requireAuth, createCustomerReturn);
 router.get("/eligible-invoices/:customerId", requireAuth, getEligibleInvoices);
 
-// Warehouse Handover (Warehouse, Manager, Admin, Rep)
-router.post("/:id/receive", requireAuth, receiveReturnsAtWarehouse);
+// Warehouse Handover (Admin / Manager only)
+router.post(
+  "/:id/receive",
+  requireAuth,
+  requireRole(["admin", "manager"]),
+  receiveReturnsAtWarehouse
+);
 
 // Warehouse Inspection Workflow (Manager / Admin only)
 router.get(

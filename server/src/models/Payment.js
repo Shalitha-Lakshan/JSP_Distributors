@@ -22,6 +22,10 @@ const paymentSchema = new mongoose.Schema(
     chequeBounceReason: { type: String, trim: true },
     chequeStatusUpdatedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     chequeStatusUpdatedAt: { type: Date },
+    status: { type: String, enum: ["active", "voided"], default: "active" },
+    voidedAt: { type: Date },
+    voidedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    voidReason: { type: String, trim: true },
     receivedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     note: { type: String, trim: true },
     allocations: { type: [allocationSchema], default: [] },
@@ -30,5 +34,9 @@ const paymentSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+paymentSchema.index({ tripId: 1, paymentMethod: 1, chequeStatus: 1 });
+paymentSchema.index({ customer: 1, createdAt: -1 });
+paymentSchema.index({ createdAt: -1 });
 
 module.exports = mongoose.model("Payment", paymentSchema);

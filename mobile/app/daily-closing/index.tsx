@@ -46,8 +46,8 @@ import { assertOnline } from "../../src/utils/networkGuard";
 
 const formatCurrency = (val?: number) =>
   `Rs. ${Number(val || 0).toLocaleString("en-LK", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
   })}`;
 
 const formatDateTime = (dateStr?: string) => {
@@ -229,6 +229,7 @@ export default function DailyClosingScreen() {
       await queryClient.invalidateQueries({ queryKey: ["daily-closing"] });
       await queryClient.invalidateQueries({ queryKey: ["active-trip"] });
       await queryClient.invalidateQueries({ queryKey: ["trips"] });
+      await queryClient.invalidateQueries({ queryKey: ["trips-history"] });
       await fetchActiveTrip();
 
       Alert.alert(
@@ -360,6 +361,7 @@ export default function DailyClosingScreen() {
           <RefreshControl
             refreshing={isLoading || isRefetching}
             onRefresh={() => {
+              setIsInitialized(false);
               refetch();
             }}
             colors={[Colors.leaf]}

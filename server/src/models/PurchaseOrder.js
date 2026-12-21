@@ -36,6 +36,7 @@ const purchaseOrderSchema = new mongoose.Schema(
       enum: ["draft", "sent", "received", "cancelled"],
       default: "draft"
     },
+    receivingInProgress: { type: Boolean, default: false },
     notes: { type: String, trim: true, default: "" },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     sentAt: { type: Date },

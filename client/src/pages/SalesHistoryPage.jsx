@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import api from "../api/client";
+import { getLocalDateString } from "../utils/date";
+
+const getDaysAgoDateString = (days) => {
+  const d = new Date();
+  d.setDate(d.getDate() - days);
+  return getLocalDateString(d);
+};
 
 const formatCurrency = (value) => `Rs. ${Number(value || 0).toLocaleString("en-LK")}`;
 const formatDate = (value) => (value ? new Date(value).toLocaleDateString("en-LK") : "-");
@@ -98,6 +105,15 @@ const SalesHistoryPage = () => {
   const [returnSuggestions, setReturnSuggestions] = useState([]);
   const [paymentMethod, setPaymentMethod] = useState("cash");
   const [paidAmount, setPaidAmount] = useState(0);
+  const [chequeBank, setChequeBank] = useState("");
+  const [chequeNo, setChequeNo] = useState("");
+  const [chequeDate, setChequeDate] = useState(() => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const d = String(now.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  });
   const [discountPercent, setDiscountPercent] = useState(0);
   const [saving, setSaving] = useState(false);
   const [successNotice, setSuccessNotice] = useState("");
@@ -112,8 +128,9 @@ const SalesHistoryPage = () => {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [paymentFilter, setPaymentFilter] = useState("all");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
+  const [startDate, setStartDate] = useState(() => getDaysAgoDateString(30));
+  const [endDate, setEndDate] = useState(() => getLocalDateString());
+  const [showAllTime, setShowAllTime] = useState(false);
 
   // ── End-of-Month Cleanup state ────────────────────────────────────────
   // States: 'idle' | 'confirm' | 'working' | 'done' | 'error'
@@ -212,9 +229,15 @@ const SalesHistoryPage = () => {
     setLoading(true);
     setError("");
     try {
+      const params = {};
+      if (role === "rep") params.mine = "true";
+      if (!showAllTime) {
+        if (startDate) params.from = startDate;
+        if (endDate) params.to = endDate;
+      }
       const { data } = await api.get("/api/orders", {
         headers: authHeader,
-        params: role === "rep" ? { mine: "true" } : undefined
+        params: Object.keys(params).length > 0 ? params : undefined
       });
       setOrders(data || []);
     } catch (err) {
@@ -226,7 +249,7 @@ const SalesHistoryPage = () => {
 
   useEffect(() => {
     loadOrders();
-  }, [role]);
+  }, [role, startDate, endDate, showAllTime]);
 
   const filteredOrders = useMemo(() => {
     return orders.filter((order) => {
@@ -287,7 +310,7 @@ const SalesHistoryPage = () => {
   const grouped = useMemo(() => {
     const map = new Map();
     filteredOrders.forEach((order) => {
-      const dateKey = new Date(order.createdAt).toISOString().slice(0, 10);
+      const dateKey = getLocalDateString(order.createdAt);
       if (!map.has(dateKey)) {
         map.set(dateKey, []);
       }
@@ -381,19 +404,72 @@ const SalesHistoryPage = () => {
   const openDeliver = (order) => {
     setSelectedOrder(order);
     setMode("deliver");
-    setDeliveryItems(order.items.map((item) => ({
-      productId: item.productId?._id || item.productId,
-      itemCode: item.itemCode,
-      itemName: item.itemName,
-      quantity: item.quantity,
-      unitPrice: item.unitPrice,
-      lineTotal: item.lineTotal
-    })));
+    setError("");
+    setDeliveryItems(
+      (order.items || []).map((item) => ({
+        productId: item.productId?._id || item.productId,
+        itemCode: item.itemCode,
+        itemName: item.itemName,
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        lineTotal: item.lineTotal,
+        usedBatches: item.usedBatches || []
+      }))
+    );
+
+    // Preserve pre-booked returns and discount percentage on open
+    const existingReturns = (order.returns?.length ? order.returns : order.returnItems) || [];
+    setReturns(
+      existingReturns.map((r) => ({
+        productId: r.productId?._id || r.productId,
+        itemCode: r.itemCode,
+        itemName: r.itemName,
+        quantity: r.quantity,
+        returnPrice: r.returnPrice,
+        returnTotal: r.returnTotal || r.quantity * r.returnPrice,
+        condition: r.condition || "expired",
+        originalInvoiceNo: r.originalInvoiceNo || "",
+        reason: r.reason || "",
+        returnId: r.returnId,
+        collectionStatus: "collected"
+      }))
+    );
+    setHasReturns(existingReturns.length > 0);
+
+    const grossTotal = Number(order.orderTotal || 0);
+    const retTotal = existingReturns.reduce(
+      (sum, r) => sum + Number(r.returnTotal || r.quantity * r.returnPrice || 0),
+      0
+    );
+    const baseForDisc = Math.max(grossTotal - retTotal, 0);
+    const initialDiscPct =
+      typeof order.discountPercent === "number" && order.discountPercent > 0
+        ? order.discountPercent
+        : baseForDisc > 0 && Number(order.discount || 0) > 0
+        ? Math.round((Number(order.discount) / baseForDisc) * 100 * 10) / 10
+        : 0;
+    setDiscountPercent(initialDiscPct);
+
+    const initialMethod =
+      order.paymentMethod && order.paymentMethod !== "not_collected"
+        ? order.paymentMethod
+        : "cash";
     if (!order.customer) {
-      setPaymentMethod("cash");
-      setPaidAmount(order.orderTotal || 0);
+      setPaymentMethod(initialMethod === "cheque" ? "cheque" : "cash");
+      setPaidAmount(Number(order.netTotal ?? order.orderTotal ?? 0));
+    } else {
+      setPaymentMethod(initialMethod);
+      setPaidAmount(
+        initialMethod === "credit" ? 0 : Number(order.netTotal ?? order.orderTotal ?? 0)
+      );
     }
-    setDiscountPercent(0);
+
+    setChequeBank(order.chequeBank || order.bankName || "");
+    setChequeNo(order.chequeNo || "");
+    const localToday = getLocalDateString();
+    setChequeDate(
+      order.chequeDate ? getLocalDateString(order.chequeDate) : localToday
+    );
   };
 
   const updateEditQty = async (index, nextQty) => {
@@ -740,38 +816,84 @@ const SalesHistoryPage = () => {
       return;
     }
 
-    const logoUrl = `${window.location.origin}/logo.png`;
-    const customerName = order.customer?.name || "Walk-in";
-    const customerAddress = order.customer?.address || "-";
-    const customerPhone = order.customer?.phone || "-";
-    const routeLabel = order.tripId?.route || "-";
-    const actualPaymentMethod = order.paymentMethod && order.paymentMethod !== "not_collected"
-      ? order.paymentMethod
-      : (order.saleId?.paymentMethod || (order.paymentStatus === "credit" ? "credit" : "cash"));
+    const escapeHtml = (unsafe) =>
+      String(unsafe ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+
+    const lotusEmblemSvg = `
+      <svg style="height: 44px; width: 68px; flex-shrink: 0; margin-right: 10px;" viewBox="0 0 120 76" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path d="M54 50 C40 48 25 45 14 38 C28 36 42 40 54 50 Z" fill="#96c11f" />
+        <path d="M55 47 C38 40 24 31 15 19 C32 23 45 33 55 47 Z" fill="#96c11f" />
+        <path d="M57 44 C46 31 37 18 33 6 C46 14 54 28 57 44 Z" fill="#96c11f" />
+        <path d="M59 44 C56 26 57 12 61 2 C71 14 70 30 59 44 Z" fill="#0095a8" />
+        <path d="M62 46 C66 30 76 17 87 10 C86 24 76 37 62 46 Z" fill="#0095a8" />
+        <path d="M64 49 C74 37 88 29 102 26 C95 38 81 46 64 49 Z" fill="#0095a8" />
+        <path d="M4 46 C18 60 40 60 66 52 C88 45 106 47 116 57 C104 52 88 53 67 60 C41 68 18 67 4 46 Z" fill="#0095a8" />
+        <path d="M36 67 C56 64 82 55 110 56 C92 59 68 68 36 67 Z" fill="#96c11f" />
+      </svg>
+    `;
+
+    const customerName = escapeHtml(order.customer?.name || "Walk-in");
+    const customerAddress = escapeHtml(order.customer?.address || "-");
+    const customerPhone = escapeHtml(order.customer?.phone || "-");
+    const routeLabel = escapeHtml(order.tripId?.route || "-");
+    const actualPaymentMethod = (
+      order.paymentMethod && order.paymentMethod !== "not_collected"
+        ? order.paymentMethod
+        : (order.saleId?.paymentMethod || (order.paymentStatus === "credit" ? "credit" : "cash"))
+    ).toLowerCase();
+
+    const isDelivered = order.orderStatus === "delivered";
+    const linkedInvoiceNo = order.saleId?.invoiceNo || "";
+    const primaryDocLabel = isDelivered && linkedInvoiceNo ? "Invoice No :-" : "Order No :-";
+    const primaryDocNo = escapeHtml(isDelivered && linkedInvoiceNo ? linkedInvoiceNo : (order.orderNo || "-"));
+    const showLinkedOrderNo = Boolean(isDelivered && linkedInvoiceNo && order.orderNo);
+
+    const chequeBankVal = escapeHtml(
+      order.chequeBank || order.bankName || order.saleId?.chequeBank || order.saleId?.bankName || "-"
+    );
+    const chequeNoVal = escapeHtml(order.chequeNo || order.saleId?.chequeNo || "-");
+    const rawChequeDate = order.chequeDate || order.saleId?.chequeDate;
+    const chequeDateVal = rawChequeDate
+      ? escapeHtml(new Date(rawChequeDate).toLocaleDateString("en-GB"))
+      : "-";
 
     const grossTotal = Number(order.orderTotal || 0);
     const returnTotal = Number(order.returnTotal || 0);
     const discountTotal = Number(order.discount || 0);
-    const grossAfterDiscount = Math.max(grossTotal - discountTotal, 0);
-    const netTotal = Math.max(grossAfterDiscount - returnTotal, 0);
-    const paidTotal = Number(order.paidAmount || 0);
-    const dueTotal = Math.max(netTotal - paidTotal, 0);
+    const netTotal =
+      order.netTotal !== undefined && order.netTotal !== null
+        ? Number(order.netTotal)
+        : Math.max(grossTotal - returnTotal - discountTotal, 0);
+    const dueTotal =
+      order.dueAmount !== undefined && order.dueAmount !== null
+        ? Number(order.dueAmount)
+        : Math.max(netTotal - Number(order.paidAmount || 0), 0);
 
-    const discountPercentVal = grossTotal > 0 ? Math.round((discountTotal / grossTotal) * 100) : 0;
+    const discountBase = Math.max(grossTotal - returnTotal, 0);
+    const discountPercentVal =
+      typeof order.discountPercent === "number" && order.discountPercent > 0
+        ? order.discountPercent
+        : discountBase > 0 && discountTotal > 0
+        ? Math.round((discountTotal / discountBase) * 100 * 10) / 10
+        : 0;
 
     const getRsCts = (val) => {
-      const rs = Math.floor(val || 0);
-      const ctsVal = Math.round(((val || 0) - rs) * 100);
+      const totalCents = Math.round(Number(val || 0) * 100);
+      const rs = Math.floor(totalCents / 100);
+      const ctsVal = Math.abs(totalCents % 100);
       const cts = String(ctsVal).padStart(2, "0");
       return { rs: rs.toLocaleString("en-LK"), cts };
     };
 
     const grossTotalRsCts = getRsCts(grossTotal);
     const discountTotalRsCts = getRsCts(discountTotal);
-    const grossAfterDiscountRsCts = getRsCts(grossAfterDiscount);
     const returnTotalRsCts = getRsCts(returnTotal);
     const netTotalRsCts = getRsCts(netTotal);
-    const paidTotalRsCts = getRsCts(paidTotal);
     const dueTotalRsCts = getRsCts(dueTotal);
 
     const printRows = [];
@@ -801,7 +923,7 @@ const SalesHistoryPage = () => {
       return `
         <tr>
           <td style="padding: 6px 8px; border: 1px solid #000; font-weight: bold; color: #000;">
-            ${row.itemName || "-"}
+            ${escapeHtml(row.itemName || "-")}
           </td>
           <td style="padding: 6px 8px; border: 1px solid #000; text-align: right; font-family: monospace; font-weight: bold;">
             ${rate.rs}
@@ -822,29 +944,79 @@ const SalesHistoryPage = () => {
       `;
     });
 
-    const minRows = 12;
-    if (itemsRows.length < minRows) {
+    const minRows = 8;
+    if (itemsRows.length > 0 && itemsRows.length < minRows) {
       const emptyCount = minRows - itemsRows.length;
       for (let i = 0; i < emptyCount; i++) {
         itemsRows.push(`
-          <tr>
-            <td style="padding: 6px 8px; border: 1px solid #000; height: 26px;">&nbsp;</td>
-            <td style="padding: 6px 8px; border: 1px solid #000; height: 26px;">&nbsp;</td>
-            <td style="padding: 6px 8px; border: 1px solid #000; height: 26px;">&nbsp;</td>
-            <td style="padding: 6px 8px; border: 1px solid #000; height: 26px;">&nbsp;</td>
-            <td style="padding: 6px 8px; border: 1px solid #000; height: 26px;">&nbsp;</td>
-            <td style="padding: 6px 8px; border: 1px solid #000; height: 26px;">&nbsp;</td>
+          <tr class="filler-row">
+            <td>&nbsp;</td>
+            <td>&nbsp;</td>
+            <td>&nbsp;</td>
+            <td>&nbsp;</td>
+            <td>&nbsp;</td>
+            <td>&nbsp;</td>
           </tr>
         `);
       }
     }
     const itemsRowsHtml = itemsRows.join("");
+    const printTitle = order.orderStatus === "delivered" ? "REDISTRIBUTOR SALES INVOICE" : "ORDER CONFIRMATION";
+
+    const rawReturns =
+      Array.isArray(order.returns) && order.returns.length > 0
+        ? order.returns
+        : Array.isArray(order.returnItems)
+        ? order.returnItems
+        : [];
+    const hasMarketReturns = rawReturns.length > 0 || returnTotal > 0;
+    const formatReturnCondition = (cond) => {
+      const c = String(cond || "expired").toLowerCase();
+      if (c === "resellable") return { label: "Resellable", bg: "#ecfdf5", color: "#047857", border: "#a7f3d0" };
+      if (c === "damaged") return { label: "Damaged", bg: "#fffbeb", color: "#b45309", border: "#fde68a" };
+      return { label: "Expired", bg: "#fef2f2", color: "#b91c1c", border: "#fecaca" };
+    };
+    const returnBreakdownRowsHtml = rawReturns
+      .map((ret) => {
+        const rName = escapeHtml(
+          ret.itemName ||
+            ret.productName ||
+            ret.product?.displayName ||
+            ret.product?.name ||
+            ret.itemCode ||
+            "Returned Item"
+        );
+        const rQty = Number(ret.quantity || 0);
+        const rVal = Number(
+          ret.returnTotal !== undefined && ret.returnTotal !== null
+            ? ret.returnTotal
+            : ret.lineTotal !== undefined && ret.lineTotal !== null
+            ? ret.lineTotal
+            : rQty * Number(ret.returnPrice || 0)
+        );
+        const cond = formatReturnCondition(ret.condition);
+        return `
+          <tr>
+            <td style="text-align: left; font-weight: 600; color: #0f172a; padding: 3px 5px; border: 1px solid #e2e8f0;">${rName}</td>
+            <td style="text-align: center; padding: 3px 5px; border: 1px solid #e2e8f0;">
+              <span style="display: inline-block; padding: 1px 4px; border-radius: 3px; font-size: 8.5px; font-weight: 700; background-color: ${cond.bg}; color: ${cond.color}; border: 1px solid ${cond.border};">
+                ${cond.label}
+              </span>
+            </td>
+            <td style="text-align: center; font-family: monospace; font-weight: 700; padding: 3px 5px; border: 1px solid #e2e8f0;">${rQty}</td>
+            <td style="text-align: right; font-family: monospace; font-weight: 700; color: #b91c1c; padding: 3px 5px; border: 1px solid #e2e8f0;">
+              ${rVal.toLocaleString("en-LK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </td>
+          </tr>
+        `;
+      })
+      .join("");
 
     const html = `
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Order ${order.orderNo}</title>
+          <title>${escapeHtml(printTitle)} ${primaryDocNo}</title>
           <style>
             * { box-sizing: border-box; }
             body {
@@ -947,17 +1119,40 @@ const SalesHistoryPage = () => {
               border-collapse: collapse;
               border: 1.5px solid #000;
             }
+            table.items-table thead {
+              display: table-header-group;
+            }
             table.items-table th, table.items-table td {
               border: 1px solid #000;
               padding: 6px 8px;
               font-size: 11px;
               vertical-align: middle;
             }
+            table.items-table tr.filler-row td {
+              height: 28px;
+              padding: 4px 8px;
+              border-left: 1px solid #000;
+              border-right: 1px solid #000;
+              border-top: 1px solid #e2e8f0;
+              border-bottom: 1px solid #e2e8f0;
+            }
+            table.items-table tr.filler-row:last-child td {
+              border-bottom: 1.5px solid #000;
+            }
             table.items-table th {
               background-color: #f1f5f9;
               font-weight: bold;
               text-transform: uppercase;
               text-align: center;
+            }
+            .bottom-summary-section {
+              display: flex;
+              margin-top: 10px;
+              border: 1.5px solid #000;
+              border-top: 2px solid #1e293b;
+              width: 100%;
+              font-size: 11px;
+              page-break-inside: avoid;
             }
             @media print {
               body { padding: 0; }
@@ -969,18 +1164,26 @@ const SalesHistoryPage = () => {
           <div class="invoice-card">
             <div class="header-sec">
               <div class="brand-block">
-                <img src="${logoUrl}" alt="JSP Logo" style="height: 48px; object-fit: contain; margin-right: 12px;" />
+                ${lotusEmblemSvg}
                 <div style="display: flex; flex-direction: column;">
-                  <div class="title-text">REDISTRIBUTOR SALES INVOICE</div>
+                  <div class="title-text">${printTitle}</div>
                   <div style="font-size: 11px; font-weight: bold; color: #000; margin-top: 1px;">JSP DISTRIBUTORS</div>
                 </div>
               </div>
               
               <div class="meta-box">
                 <div style="border-bottom: 1.5px solid #000; padding: 5px 6px; font-weight: 800; font-size: 12px; background-color: #f1f5f9; display: flex; justify-content: space-between;">
-                  <span>Invoice No :-</span>
-                  <span style="font-family: monospace; color: #b91c1c;">${order.orderNo}</span>
+                  <span>${primaryDocLabel}</span>
+                  <span style="font-family: monospace; color: #b91c1c;">${primaryDocNo}</span>
                 </div>
+                ${
+                  showLinkedOrderNo
+                    ? `<div class="meta-row">
+                        <div class="meta-label">Order No</div>
+                        <div class="meta-value" style="font-family: monospace; color: #0f766e;">${escapeHtml(order.orderNo)}</div>
+                      </div>`
+                    : ""
+                }
                 <div class="meta-row">
                   <div class="meta-label">Date</div>
                   <div class="meta-value">${formatDate(order.createdAt)}</div>
@@ -990,8 +1193,8 @@ const SalesHistoryPage = () => {
                   <div class="meta-value">${routeLabel}</div>
                 </div>
                 <div class="meta-row">
-                  <div class="meta-label">Distributor</div>
-                  <div class="meta-value">JSP DISTRIBUTORS</div>
+                  <div class="meta-label">Rep</div>
+                  <div class="meta-value">${escapeHtml(order.cashier?.name || "Field Sales Rep")}</div>
                 </div>
               </div>
             </div>
@@ -1030,13 +1233,13 @@ const SalesHistoryPage = () => {
               <tbody>
                 ${itemsRowsHtml || `
                   <tr>
-                    <td colspan="6" style="text-align: center; color: #475569; padding: 14px;">No items fulfilled</td>
+                    <td colspan="6" style="text-align: center; color: #475569; padding: 80px 14px;">No items fulfilled</td>
                   </tr>
                 `}
               </tbody>
             </table>
 
-            <div style="display: flex; border: 1.5px solid #000; border-top: none; width: 100%; font-size: 11px;">
+            <div class="bottom-summary-section">
               <!-- Left Side: Payment Details -->
               <div style="width: 50%; border-right: 1.5px solid #000; padding: 8px; display: flex; flex-direction: column; justify-content: space-between;">
                 <div>
@@ -1063,30 +1266,66 @@ const SalesHistoryPage = () => {
                     </div>
                   </div>
                   
-                  <div style="display: flex; flex-direction: column; gap: 6px;">
-                    <div style="display: flex; align-items: center;">
-                      <span style="font-weight: bold; width: 80px; color: #475569;">Bank:</span>
-                      <span style="border-bottom: 1px dotted #000; flex-grow: 1; padding-bottom: 2px; font-weight: bold;">
-                        ${actualPaymentMethod === "cheque" ? (order.chequeBank || "-") : ""}
-                      </span>
-                    </div>
-                    <div style="display: flex; align-items: center;">
-                      <span style="font-weight: bold; width: 80px; color: #475569;">Cheque No:</span>
-                      <span style="border-bottom: 1px dotted #000; flex-grow: 1; padding-bottom: 2px; font-family: monospace; font-weight: bold;">
-                        ${actualPaymentMethod === "cheque" ? (order.chequeNo || "-") : ""}
-                      </span>
-                    </div>
-                    <div style="display: flex; align-items: center;">
-                      <span style="font-weight: bold; width: 80px; color: #475569;">Date:</span>
-                      <span style="border-bottom: 1px dotted #000; flex-grow: 1; padding-bottom: 2px; font-weight: bold;">
-                        ${actualPaymentMethod === "cheque" && order.chequeDate ? formatDate(order.chequeDate) : ""}
-                      </span>
-                    </div>
-                  </div>
+                  ${
+                    actualPaymentMethod === "cheque"
+                      ? `<div style="display: flex; flex-direction: column; gap: 6px;">
+                          <div style="display: flex; align-items: center;">
+                            <span style="font-weight: bold; width: 80px; color: #475569;">Bank:</span>
+                            <span style="border-bottom: 1px dotted #000; flex-grow: 1; padding-bottom: 2px; font-weight: bold;">
+                              ${chequeBankVal}
+                            </span>
+                          </div>
+                          <div style="display: flex; align-items: center;">
+                            <span style="font-weight: bold; width: 80px; color: #475569;">Cheque No:</span>
+                            <span style="border-bottom: 1px dotted #000; flex-grow: 1; padding-bottom: 2px; font-family: monospace; font-weight: bold;">
+                              ${chequeNoVal}
+                            </span>
+                          </div>
+                          <div style="display: flex; align-items: center;">
+                            <span style="font-weight: bold; width: 80px; color: #475569;">Date:</span>
+                            <span style="border-bottom: 1px dotted #000; flex-grow: 1; padding-bottom: 2px; font-weight: bold;">
+                              ${chequeDateVal}
+                            </span>
+                          </div>
+                        </div>`
+                      : ""
+                  }
+
+                  ${
+                    hasMarketReturns
+                      ? `<div style="margin-top: 10px; padding-top: 8px; border-top: 1px dashed #cbd5e1;">
+                          <div style="font-weight: 800; text-transform: uppercase; color: #b91c1c; font-size: 10px; margin-bottom: 5px;">
+                            Market Returns Deducted
+                          </div>
+                          ${
+                            returnBreakdownRowsHtml
+                              ? `<table style="width: 100%; border-collapse: collapse; border: 1px solid #cbd5e1; font-size: 9.5px;">
+                                  <thead>
+                                    <tr style="background-color: #fef2f2; color: #991b1b;">
+                                      <th style="text-align: left; padding: 3px 5px; border: 1px solid #fecaca; font-size: 8.5px; text-transform: uppercase;">Product</th>
+                                      <th style="width: 22%; padding: 3px 5px; border: 1px solid #fecaca; font-size: 8.5px; text-transform: uppercase;">Cond.</th>
+                                      <th style="width: 12%; padding: 3px 5px; border: 1px solid #fecaca; font-size: 8.5px; text-transform: uppercase;">Qty</th>
+                                      <th style="width: 24%; text-align: right; padding: 3px 5px; border: 1px solid #fecaca; font-size: 8.5px; text-transform: uppercase;">Value (Rs.)</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    ${returnBreakdownRowsHtml}
+                                  </tbody>
+                                </table>`
+                              : `<div style="font-size: 10px; color: #b91c1c; font-weight: 700;">
+                                  Return credit deducted: Rs. ${returnTotal.toLocaleString("en-LK", {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2
+                                  })}
+                                </div>`
+                          }
+                        </div>`
+                      : ""
+                  }
                 </div>
               </div>
 
-              <!-- Right Side: Totals -->
+              <!-- Right Side: Simplified Totals -->
               <div style="width: 50%;">
                 <table style="width: 100%; border-collapse: collapse; height: 100%; font-size: 11px;">
                   <tbody>
@@ -1095,38 +1334,30 @@ const SalesHistoryPage = () => {
                       <td style="width: 26%; padding: 5px 8px; text-align: right; font-family: monospace; font-weight: bold; border-right: 1px solid #000;">${grossTotalRsCts.rs}</td>
                       <td style="width: 14%; padding: 5px 8px; text-align: center; font-family: monospace; font-weight: bold;">${grossTotalRsCts.cts}</td>
                     </tr>
+                    ${discountTotal > 0 ? `
                     <tr style="border-bottom: 1px solid #000;">
-                      <td style="width: 60%; padding: 5px 8px; font-weight: bold; color: #475569; border-right: 1px solid #000; background-color: #f8fafc;">Less Discount: ${discountPercentVal}%</td>
+                      <td style="width: 60%; padding: 5px 8px; font-weight: bold; color: #475569; border-right: 1px solid #000; background-color: #f8fafc;">Less Discount${discountPercentVal > 0 ? ` (${discountPercentVal}%)` : ""}</td>
                       <td style="width: 26%; padding: 5px 8px; text-align: right; font-family: monospace; font-weight: bold; border-right: 1px solid #000; color: #b91c1c;">${discountTotalRsCts.rs}</td>
                       <td style="width: 14%; padding: 5px 8px; text-align: center; font-family: monospace; font-weight: bold; color: #b91c1c;">${discountTotalRsCts.cts}</td>
                     </tr>
-                    <tr style="border-bottom: 1px solid #000;">
-                      <td style="width: 60%; padding: 5px 8px; font-weight: bold; color: #475569; border-right: 1px solid #000; background-color: #f8fafc;">Gross Total</td>
-                      <td style="width: 26%; padding: 5px 8px; text-align: right; font-family: monospace; font-weight: bold; border-right: 1px solid #000;">${grossAfterDiscountRsCts.rs}</td>
-                      <td style="width: 14%; padding: 5px 8px; text-align: center; font-family: monospace; font-weight: bold;">${grossAfterDiscountRsCts.cts}</td>
-                    </tr>
+                    ` : ""}
+                    ${returnTotal > 0 ? `
                     <tr style="border-bottom: 1px solid #000;">
                       <td style="width: 60%; padding: 5px 8px; font-weight: bold; color: #475569; border-right: 1px solid #000; background-color: #f8fafc;">Market Returns</td>
                       <td style="width: 26%; padding: 5px 8px; text-align: right; font-family: monospace; font-weight: bold; border-right: 1px solid #000; color: #b91c1c;">${returnTotalRsCts.rs}</td>
                       <td style="width: 14%; padding: 5px 8px; text-align: center; font-family: monospace; font-weight: bold; color: #b91c1c;">${returnTotalRsCts.cts}</td>
                     </tr>
-                    <tr style="background-color: #f1f5f9; ${order.orderStatus === "delivered" ? "border-bottom: 1px solid #000;" : ""}">
+                    ` : ""}
+                    <tr style="background-color: #f1f5f9; border-bottom: 1px solid #000;">
                       <td style="width: 60%; padding: 6px 8px; font-weight: 800; color: #0c4a6e; border-right: 1px solid #000; text-transform: uppercase;">Grand Total</td>
                       <td style="width: 26%; padding: 6px 8px; text-align: right; font-family: monospace; font-weight: 900; border-right: 1px solid #000; color: #0c4a6e; font-size: 12px;">${netTotalRsCts.rs}</td>
                       <td style="width: 14%; padding: 6px 8px; text-align: center; font-family: monospace; font-weight: 900; color: #0c4a6e; font-size: 12px;">${netTotalRsCts.cts}</td>
-                    </tr>
-                    ${order.orderStatus === "delivered" ? `
-                    <tr style="border-bottom: 1px solid #000;">
-                      <td style="width: 60%; padding: 5px 8px; font-weight: bold; color: #475569; border-right: 1px solid #000; background-color: #f8fafc;">Paid Amount</td>
-                      <td style="width: 26%; padding: 5px 8px; text-align: right; font-family: monospace; font-weight: bold; border-right: 1px solid #000;">${paidTotalRsCts.rs}</td>
-                      <td style="width: 14%; padding: 5px 8px; text-align: center; font-family: monospace; font-weight: bold;">${paidTotalRsCts.cts}</td>
                     </tr>
                     <tr style="background-color: #fef2f2;">
                       <td style="width: 60%; padding: 6px 8px; font-weight: 800; color: #b91c1c; border-right: 1px solid #000; text-transform: uppercase;">Due Balance</td>
                       <td style="width: 26%; padding: 6px 8px; text-align: right; font-family: monospace; font-weight: 900; border-right: 1px solid #000; color: #b91c1c; font-size: 12px;">${dueTotalRsCts.rs}</td>
                       <td style="width: 14%; padding: 6px 8px; text-align: center; font-family: monospace; font-weight: 900; color: #b91c1c; font-size: 12px;">${dueTotalRsCts.cts}</td>
                     </tr>
-                    ` : ""}
                   </tbody>
                 </table>
               </div>
@@ -1224,21 +1455,47 @@ const SalesHistoryPage = () => {
       return;
     }
 
+    if (paymentMethod === "cheque") {
+      if (!chequeBank.trim()) {
+        setError("Bank name is required for cheque deliveries.");
+        return;
+      }
+      if (!chequeNo.trim()) {
+        setError("Cheque number is required for cheque deliveries.");
+        return;
+      }
+      if (!chequeDate) {
+        setError("Cheque date is required for cheque deliveries.");
+        return;
+      }
+    }
+
     setSaving(true);
     try {
+      const payload = {
+        items: deliveryItems.map((item) => ({
+          productId: item.productId,
+          quantity: item.quantity,
+          usedBatches: item.usedBatches || []
+        })),
+        returns: hasReturns
+          ? returns.map((r) => ({ ...r, collectionStatus: "collected" }))
+          : [],
+        discount: discountAmount,
+        discountPercent: Number(discountPercent || 0),
+        paidAmount: paymentMethod === "credit" ? 0 : Number(paidAmount || 0),
+        paymentMethod
+      };
+      if (paymentMethod === "cheque") {
+        payload.chequeBank = chequeBank.trim();
+        payload.bankName = chequeBank.trim();
+        payload.chequeNo = chequeNo.trim();
+        payload.chequeDate = chequeDate;
+      }
+
       await api.post(
         `/api/orders/${selectedOrder._id}/deliver`,
-        {
-          items: deliveryItems.map((item) => ({
-            productId: item.productId,
-            quantity: item.quantity,
-            usedBatches: item.usedBatches || []
-          })),
-          returns: hasReturns ? returns : [],
-          discount: discountAmount,
-          paidAmount: paymentMethod === "credit" ? 0 : Number(paidAmount || 0),
-          paymentMethod
-        },
+        payload,
         { headers: authHeader }
       );
       await loadOrders();
@@ -1476,7 +1733,10 @@ const SalesHistoryPage = () => {
               className="w-full rounded-xl border border-slatewash px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-ink/10 focus:border-ink transition bg-white text-ink/75"
               type="date"
               value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
+              onChange={(e) => {
+                setShowAllTime(false);
+                setStartDate(e.target.value);
+              }}
             />
           </div>
 
@@ -1487,8 +1747,50 @@ const SalesHistoryPage = () => {
               className="w-full rounded-xl border border-slatewash px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-ink/10 focus:border-ink transition bg-white text-ink/75"
               type="date"
               value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
+              onChange={(e) => {
+                setShowAllTime(false);
+                setEndDate(e.target.value);
+              }}
             />
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slatewash/40 text-xs">
+          <span className="text-ink/60">
+            {showAllTime
+              ? "Showing all historical orders"
+              : `Showing orders from ${startDate || "start"} to ${endDate || "today"} (server-filtered)`}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setShowAllTime(false);
+                setStartDate(getDaysAgoDateString(30));
+                setEndDate(getLocalDateString());
+              }}
+              className={`rounded-lg px-3 py-1 text-xs font-bold transition ${
+                !showAllTime
+                  ? "bg-ink text-sand"
+                  : "border border-slatewash text-ink/70 hover:bg-slatewash/40"
+              }`}
+            >
+              Last 30 Days
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowAllTime(true);
+                setStartDate("");
+                setEndDate("");
+              }}
+              className={`rounded-lg px-3 py-1 text-xs font-bold transition ${
+                showAllTime
+                  ? "bg-ink text-sand"
+                  : "border border-slatewash text-ink/70 hover:bg-slatewash/40"
+              }`}
+            >
+              All Time
+            </button>
           </div>
         </div>
       </div>
@@ -2280,22 +2582,35 @@ const SalesHistoryPage = () => {
                 </div>
 
                 <div>
-                  <div className="text-sm font-semibold text-ink/70">Delivered Items</div>
+                  <div className="flex items-center justify-between">
+                    <div className="text-sm font-semibold text-ink/70">Delivered Items</div>
+                    {selectedOrder.stockReserved && (
+                      <span className="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
+                        Reserved Stock (Qty Locked — Edit Order to change)
+                      </span>
+                    )}
+                  </div>
                   <div className="mt-2 space-y-3">
                     {deliveryItems.map((item, index) => (
                       <div key={item.itemCode} className="rounded-2xl bg-slatewash/60 p-3">
                         <div className="font-semibold">{item.itemName}</div>
                         <div className="mt-2 grid gap-2 sm:grid-cols-2">
                           <input
-                            className="rounded-lg border border-slatewash px-3 py-2"
+                            className={`rounded-lg border border-slatewash px-3 py-2 ${
+                              selectedOrder.stockReserved ? "bg-slate-100 text-ink/60 cursor-not-allowed" : ""
+                            }`}
                             type="number"
                             min="1"
                             value={item.quantity}
-                            onChange={(event) =>
-                              updateDeliveryQty(index, Number(event.target.value))
-                            }
+                            disabled={Boolean(selectedOrder.stockReserved)}
+                            readOnly={Boolean(selectedOrder.stockReserved)}
+                            onChange={(event) => {
+                              if (!selectedOrder.stockReserved) {
+                                updateDeliveryQty(index, Number(event.target.value));
+                              }
+                            }}
                           />
-                          <div className="rounded-lg bg-white px-3 py-2 text-sm">
+                          <div className="rounded-lg bg-white px-3 py-2 text-sm font-semibold">
                             {formatCurrency(item.lineTotal)}
                           </div>
                         </div>
@@ -2491,6 +2806,46 @@ const SalesHistoryPage = () => {
                       {selectedOrder.customer && <option value="credit">Credit</option>}
                     </select>
                   </div>
+                  {paymentMethod === "cheque" && (
+                    <div className="grid gap-2 sm:grid-cols-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-3">
+                      <div>
+                        <label className="block text-[11px] font-bold text-ink/70 uppercase mb-1">
+                          Bank Name *
+                        </label>
+                        <input
+                          className="w-full rounded-lg border border-slatewash bg-white px-3 py-2 text-sm"
+                          placeholder="e.g. BOC / Peoples Bank"
+                          value={chequeBank}
+                          onChange={(e) => setChequeBank(e.target.value)}
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-ink/70 uppercase mb-1">
+                          Cheque No *
+                        </label>
+                        <input
+                          className="w-full rounded-lg border border-slatewash bg-white px-3 py-2 text-sm font-mono"
+                          placeholder="6-digit cheque no"
+                          value={chequeNo}
+                          onChange={(e) => setChequeNo(e.target.value)}
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-ink/70 uppercase mb-1">
+                          Cheque Date *
+                        </label>
+                        <input
+                          type="date"
+                          className="w-full rounded-lg border border-slatewash bg-white px-3 py-2 text-sm"
+                          value={chequeDate}
+                          onChange={(e) => setChequeDate(e.target.value)}
+                          required
+                        />
+                      </div>
+                    </div>
+                  )}
                   <div className="rounded-xl border border-slatewash bg-slatewash/50 px-3 py-2 text-xs text-ink/60">
                     {(() => {
                       const orderTotal = deliveryItems.reduce(

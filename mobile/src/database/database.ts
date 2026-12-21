@@ -66,6 +66,27 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase | null> {
         // Column already exists
       }
 
+      // Safe migration for customer route column
+      try {
+        await db.execAsync("ALTER TABLE cached_customers ADD COLUMN route TEXT;");
+      } catch {
+        // Column already exists
+      }
+
+      // Safe migrations for offline_orders payment & cheque details
+      for (const col of [
+        "paymentMethod TEXT",
+        "chequeBank TEXT",
+        "chequeNo TEXT",
+        "chequeDate TEXT"
+      ]) {
+        try {
+          await db.execAsync(`ALTER TABLE offline_orders ADD COLUMN ${col};`);
+        } catch {
+          // Column already exists
+        }
+      }
+
       // Safe cache cleanup: purge stale cached product rows that had 0 or null billing price
       // This forces a clean refresh from the server while preserving all offline orders and drafts.
       try {

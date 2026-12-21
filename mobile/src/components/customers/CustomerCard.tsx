@@ -93,6 +93,14 @@ export const CustomerCard: React.FC<CustomerCardProps> = ({
               </Text>
             </View>
           ) : null}
+
+          {customer.route ? (
+            <View style={styles.routeBadgeWrap}>
+              <Text style={styles.routeBadgeText} numberOfLines={1}>
+                {customer.route}
+              </Text>
+            </View>
+          ) : null}
         </View>
 
         {/* Financial Footer */}
@@ -196,6 +204,22 @@ const styles = StyleSheet.create({
   infoText: {
     fontSize: Typography.xs,
     color: Colors.textSecondary
+  },
+  routeBadgeWrap: {
+    alignSelf: "flex-start",
+    backgroundColor: Colors.leafLight,
+    borderWidth: 1,
+    borderColor: "#99f6e4",
+    borderRadius: BorderRadius.sm,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    marginTop: 2,
+    maxWidth: "100%"
+  },
+  routeBadgeText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: Colors.leaf
   },
   footer: {
     flexDirection: "row",

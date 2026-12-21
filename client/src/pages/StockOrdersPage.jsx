@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import api from "../api/client";
+import { getLocalDateString } from "../utils/date";
 import "./ReturnsPage.css";
 
 const SUPPLIERS = ["Ruhunu Foods", "Gajamuthu Foods"];
@@ -107,7 +108,7 @@ const StockOrdersPage = () => {
   // Receive Stock (One-Click FIFO Intake) modal
   const [receivingPo, setReceivingPo] = useState(null);
   const [receiveLines, setReceiveLines] = useState([]);
-  const [receiveDate, setReceiveDate] = useState(new Date().toISOString().slice(0, 10));
+  const [receiveDate, setReceiveDate] = useState(() => getLocalDateString());
   const [receiveNotes, setReceiveNotes] = useState("");
   const [submittingReceive, setSubmittingReceive] = useState(false);
 
@@ -290,6 +291,12 @@ const StockOrdersPage = () => {
   };
 
   const handleUpdatePoStatus = async (po, nextStatus) => {
+    if (nextStatus === "cancelled") {
+      const confirmed = window.confirm(
+        `Cancel Stock Order ${po.poNo} for ${po.supplier}?\n\nමෙම තොග ඇණවුම (${po.poNo}) අවලංගු කිරීමට ඔබට විශ්වාසද? අවලංගු කළ පසු තොග ලබාගැනීම කළ නොහැක.`
+      );
+      if (!confirmed) return;
+    }
     setUpdatingPoStatus(true);
     setError("");
     try {
@@ -331,7 +338,7 @@ const StockOrdersPage = () => {
   // Open One-Click Stock Intake Modal (supplier invoice prices & expiry entered here on physical arrival)
   const handleOpenReceiveModal = (po) => {
     setReceivingPo(po);
-    setReceiveDate(new Date().toISOString().slice(0, 10));
+    setReceiveDate(getLocalDateString());
     setReceiveNotes("");
     setReceiveLines(
       (po.items || []).map((it) => {
@@ -904,7 +911,7 @@ const StockOrdersPage = () => {
       {/* PRINTABLE A4 PURCHASE ORDER MODAL (QUANTITY ONLY — NO PRICES, NO INTERNAL ITEM CODES) */}
       {viewingPo && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm print:absolute print:inset-0 print:bg-white print:p-0 print:backdrop-blur-none overflow-y-auto">
-          <div className="w-full max-w-3xl rounded-2xl bg-white p-6 shadow-2xl print:shadow-none print:max-w-none print:rounded-none printable-invoice text-ink">
+          <div className="w-full max-w-3xl rounded-2xl bg-white p-6 shadow-2xl print:shadow-none print:max-w-none print:rounded-none printable-invoice print-document-sheet text-slate-900">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slatewash pb-3 print:hidden">
               <div>
                 <h3 className="text-lg font-extrabold text-ink">
@@ -968,12 +975,14 @@ const StockOrdersPage = () => {
                 <div className="flex items-center gap-4">
                   <img src="/logo.png" alt="JSP logo" className="h-16 w-16 object-contain" />
                   <div>
-                    <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-ink">
+                    <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900">
                       JSP DISTRIBUTORS
                     </h1>
-                    <p className="text-xs text-slate-600 mt-0.5">Central Warehouse Stock Order</p>
+                    <p className="text-xs font-semibold text-slate-700 mt-0.5">
+                      130/B, Padavi - Parackramapura
+                    </p>
                     <p className="text-xs text-slate-600">
-                      Phone: 0767761382 | Email: dilshanrajitha201@gmail.com
+                      Central Warehouse Stock Order • Tel: 0767761382 | Email: dilshanrajitha201@gmail.com
                     </p>
                   </div>
                 </div>
@@ -1007,7 +1016,8 @@ const StockOrdersPage = () => {
                   <div className="font-bold text-slate-600 uppercase tracking-wide text-xs">
                     Deliver To:
                   </div>
-                  <div className="font-bold text-ink mt-1.5 text-base">JSP Central Warehouse</div>
+                  <div className="font-bold text-slate-900 mt-1.5 text-base">JSP Central Warehouse</div>
+                  <div className="text-slate-700 mt-0.5">130/B, Padavi - Parackramapura</div>
                   <div className="text-slate-700 mt-1">
                     Ordered by: {viewingPo.createdBy?.name || "Manager"}
                   </div>

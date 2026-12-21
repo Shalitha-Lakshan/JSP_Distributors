@@ -83,4 +83,8 @@ const saleSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+saleSchema.index({ tripId: 1, status: 1, createdAt: -1 });
+saleSchema.index({ customer: 1, paymentStatus: 1, createdAt: -1 });
+saleSchema.index({ createdAt: -1 });
+
 module.exports = mongoose.model("Sale", saleSchema);

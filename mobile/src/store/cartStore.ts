@@ -16,6 +16,7 @@ interface CartState {
   discountPercent: number;
   editingDraftId: string | null;
   editingDraftIdempotencyKey: string | null;
+  editingDraftCheque: { chequeBank?: string; chequeNo?: string; chequeDate?: string } | null;
 
   // Actions
   addItem: (product: Product, quantity?: number, allocations?: FifoAllocation[]) => boolean;
@@ -67,6 +68,7 @@ export const useCartStore = create<CartState>((set, get) => ({
   discountPercent: 0,
   editingDraftId: null,
   editingDraftIdempotencyKey: null,
+  editingDraftCheque: null,
 
   addItem: (product: Product, quantity = 1, customAllocations?: FifoAllocation[]) => {
     const stockAvailable = Number(product.totalStock || 0);
@@ -396,31 +398,48 @@ export const useCartStore = create<CartState>((set, get) => ({
       discount: 0,
       discountPercent: 0,
       editingDraftId: null,
-      editingDraftIdempotencyKey: null
+      editingDraftIdempotencyKey: null,
+      editingDraftCheque: null
     });
   },
 
   loadDraftIntoCart: (draft: OfflineOrderDraft, customer?: Customer) => {
-    const cartItems: CartItem[] = draft.items.map((item) => ({
-      productId: item.productId,
-      itemCode: item.itemCode,
-      productName: item.productName,
-      displayName: item.displayName || item.productName,
-      variant: item.variant || "",
-      quantity: item.quantity,
-      sellingPrice: item.sellingPrice,
-      billingPrice:
+    const cartItems: CartItem[] = draft.items.map((item) => {
+      const resolvedBilling =
         item.billingPrice !== undefined && item.billingPrice !== null && Number(item.billingPrice) > 0
           ? Number(item.billingPrice)
-          : 0,
-      lineTotal:
-        item.quantity *
-        (item.billingPrice !== undefined && item.billingPrice !== null && Number(item.billingPrice) > 0
-          ? Number(item.billingPrice)
-          : 0),
-      totalStock: item.totalStockSnapshot || item.quantity,
-      supplier: "Ruhunu Foods"
-    }));
+          : 0;
+      const lineTotal = Math.round(item.quantity * resolvedBilling * 100) / 100;
+
+      return {
+        productId: item.productId,
+        itemCode: item.itemCode,
+        productName: item.productName,
+        displayName: item.displayName || item.productName,
+        variant: item.variant || "",
+        quantity: item.quantity,
+        sellingPrice: item.sellingPrice,
+        billingPrice: resolvedBilling,
+        lineTotal,
+        totalStock: item.totalStockSnapshot || item.quantity,
+        supplier: "Ruhunu Foods",
+        isPricingUnavailable: resolvedBilling <= 0,
+        allocations:
+          resolvedBilling > 0
+            ? [
+                {
+                  batchId: `draft-${item.productId}`,
+                  batchNo: "DRAFT-CACHED",
+                  label: "F1",
+                  quantity: item.quantity,
+                  billingPrice: resolvedBilling,
+                  sellingPrice: item.sellingPrice,
+                  lineTotal
+                }
+              ]
+            : []
+      };
+    });
 
     const cust: Customer = customer || {
       _id: draft.customerId,
@@ -437,12 +456,20 @@ export const useCartStore = create<CartState>((set, get) => ({
       returns: draft.proposedReturns || [],
       selectedCustomer: cust,
       transactionMode: "order",
-      paymentMethod: "cash",
+      paymentMethod: (draft.paymentMethod as PaymentMethod) || "cash",
       paidAmount: 0,
       discountPercent: draft.discountPercent || 0,
       discount: draft.estimatedDiscount || 0,
       editingDraftId: draft.id,
-      editingDraftIdempotencyKey: draft.idempotencyKey
+      editingDraftIdempotencyKey: draft.idempotencyKey,
+      editingDraftCheque:
+        draft.paymentMethod === "cheque" || draft.chequeNo || draft.chequeBank
+          ? {
+              chequeBank: draft.chequeBank,
+              chequeNo: draft.chequeNo,
+              chequeDate: draft.chequeDate
+            }
+          : null
     });
   },
 
@@ -526,7 +553,11 @@ export const useCartStore = create<CartState>((set, get) => ({
 
   hasPricingWarning: () => {
     return get().items.some(
-      (item) => item.isPricingUnavailable || !item.allocations || item.allocations.length === 0
+      (item) =>
+        item.isPricingUnavailable ||
+        Number(item.billingPrice || 0) <= 0 ||
+        !item.allocations ||
+        item.allocations.length === 0
     );
   },
 

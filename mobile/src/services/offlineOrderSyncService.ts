@@ -208,6 +208,7 @@ export const offlineOrderSyncService = {
       canSync: !hasBlockingConflict,
       conflicts,
       recalculatedSubtotal: authoritativeSubtotal,
+      recalculatedReturnTotal: proposedReturnsTotal,
       recalculatedDiscount: authoritativeDiscount,
       recalculatedTotal: authoritativeTotal,
       currentTrip: currentTrip
@@ -230,6 +231,19 @@ export const offlineOrderSyncService = {
           }
         : undefined
     };
+  },
+
+  /**
+   * Moves an offline draft created under an older/closed trip onto the rep's
+   * currently active trip session and re-runs live server pre-validation.
+   */
+  async reassignDraftToCurrentTrip(
+    userId: string,
+    draftId: string,
+    currentTrip: { id: string; tripNo: string; route: string }
+  ): Promise<ReviewValidationResult> {
+    await offlineOrdersRepository.reassignDraftTrip(userId, draftId, currentTrip);
+    return await this.reviewDraftBeforeSync(userId, draftId);
   },
 
   /**
@@ -258,6 +272,8 @@ export const offlineOrderSyncService = {
       lastSyncAttemptAt: now
     });
 
+    const includeCheque =
+      draft.paymentMethod === "cheque" && Boolean(draft.chequeNo || draft.chequeBank);
     const payload: CreateOrderPayload = {
       customer: draft.customerId,
       items: draft.items.map((i) => ({
@@ -266,7 +282,16 @@ export const offlineOrderSyncService = {
       })),
       returns: draft.proposedReturns || [],
       discountPercent: draft.discountPercent,
-      idempotencyKey: draft.idempotencyKey
+      idempotencyKey: draft.idempotencyKey,
+      ...(includeCheque
+        ? {
+            paymentMethod: "cheque",
+            chequeBank: draft.chequeBank,
+            bankName: draft.chequeBank,
+            chequeNo: draft.chequeNo,
+            chequeDate: draft.chequeDate
+          }
+        : {})
     };
 
     try {

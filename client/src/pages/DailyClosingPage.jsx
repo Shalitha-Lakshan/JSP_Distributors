@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useRef } from "react";
 import api from "../api/client";
+import { getLocalDateString, getLocalMonthString } from "../utils/date";
 
 const formatCurrency = (value) => `Rs. ${Number(value || 0).toLocaleString("en-LK")}`;
 
@@ -14,12 +15,8 @@ const formatDate = (value) => {
 
 const DailyClosingPage = () => {
   const [period, setPeriod] = useState("daily"); // "daily" | "monthly"
-  const [selectedDate, setSelectedDate] = useState(() =>
-    new Date().toISOString().slice(0, 10)
-  );
-  const [selectedMonth, setSelectedMonth] = useState(() =>
-    new Date().toISOString().slice(0, 7) // YYYY-MM
-  );
+  const [selectedDate, setSelectedDate] = useState(() => getLocalDateString());
+  const [selectedMonth, setSelectedMonth] = useState(() => getLocalMonthString());
   
   const [summary, setSummary] = useState(null);
   const [sales, setSales] = useState([]);

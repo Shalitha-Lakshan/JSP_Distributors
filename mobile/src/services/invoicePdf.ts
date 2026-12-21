@@ -3,7 +3,25 @@ import * as Sharing from "expo-sharing";
 import * as FileSystem from "expo-file-system/legacy";
 import { Paths } from "expo-file-system";
 import { Order, Sale } from "../types";
-import { JSP_LOGO_BASE64 } from "../assets/logoBase64";
+import {
+  SafePrintResult,
+  runExclusivePrintTask,
+  safePrintHtml
+} from "../utils/printManager";
+
+// Clean lotus-and-wave vector emblem (without embedded "JSP" letters to prevent "JSP JSP DISTRIBUTORS" duplication)
+const JSP_LOTUS_EMBLEM_SVG = `
+  <svg class="brand-logo" viewBox="0 0 120 76" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <path d="M54 50 C40 48 25 45 14 38 C28 36 42 40 54 50 Z" fill="#96c11f" />
+    <path d="M55 47 C38 40 24 31 15 19 C32 23 45 33 55 47 Z" fill="#96c11f" />
+    <path d="M57 44 C46 31 37 18 33 6 C46 14 54 28 57 44 Z" fill="#96c11f" />
+    <path d="M59 44 C56 26 57 12 61 2 C71 14 70 30 59 44 Z" fill="#0095a8" />
+    <path d="M62 46 C66 30 76 17 87 10 C86 24 76 37 62 46 Z" fill="#0095a8" />
+    <path d="M64 49 C74 37 88 29 102 26 C95 38 81 46 64 49 Z" fill="#0095a8" />
+    <path d="M4 46 C18 60 40 60 66 52 C88 45 106 47 116 57 C104 52 88 53 67 60 C41 68 18 67 4 46 Z" fill="#0095a8" />
+    <path d="M36 67 C56 64 82 55 110 56 C92 59 68 68 36 67 Z" fill="#96c11f" />
+  </svg>
+`;
 
 export interface InvoicePdfOptions {
   isOrder?: boolean;
@@ -33,9 +51,9 @@ const escapeHtml = (unsafe?: string): string => {
 
 export const splitRsCts = (val?: number) => {
   const num = Number(val || 0);
-  const rounded = Math.round(num * 100) / 100;
-  const rs = Math.floor(rounded);
-  const cts = Math.round((rounded - rs) * 100);
+  const totalCents = Math.round(num * 100);
+  const rs = Math.floor(totalCents / 100);
+  const cts = Math.abs(totalCents % 100);
   return {
     rs: rs.toLocaleString("en-LK"),
     cts: cts.toString().padStart(2, "0")
@@ -51,6 +69,20 @@ const formatDate = (iso?: string) => {
   return d.toLocaleDateString("en-GB") + " " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 };
 
+const formatDateOnly = (iso?: string) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso);
+  return d.toLocaleDateString("en-GB");
+};
+
+const formatReturnCondition = (condition?: string) => {
+  const c = String(condition || "expired").toLowerCase();
+  if (c === "resellable") return { label: "Resellable", bg: "#ecfdf5", color: "#047857", border: "#a7f3d0" };
+  if (c === "damaged") return { label: "Damaged", bg: "#fffbeb", color: "#b45309", border: "#fde68a" };
+  return { label: "Expired", bg: "#fef2f2", color: "#b91c1c", border: "#fecaca" };
+};
+
 /**
  * Generates print-ready A4 HTML for a confirmed Sale invoice or Booked Order confirmation.
  */
@@ -60,6 +92,12 @@ export const generateInvoiceHtml = (
 ): string => {
   const isOrder = options?.isOrder ?? (!("invoiceNo" in doc) && "orderNo" in doc);
   const docNo = "invoiceNo" in doc ? doc.invoiceNo : (doc as Order).orderNo || "";
+  const linkedOrderNo = !isOrder
+    ? (doc as any).orderNo ||
+      (typeof (doc as any).orderId === "object" && (doc as any).orderId !== null
+        ? (doc as any).orderId.orderNo || ""
+        : "")
+    : "";
   const documentTitle = isOrder ? "ORDER CONFIRMATION" : "REDISTRIBUTOR SALES INVOICE";
 
   // Customer information
@@ -282,17 +320,86 @@ export const generateInvoiceHtml = (
     })
     .join("");
 
-  // Payment Method
+  // Pad short orders/invoices with clean bordered filler rows so the table body
+  // maintains a balanced minimum height (~230px) without cramping the bottom summary
+  const MIN_ITEM_ROWS = 8;
+  const renderedItemRowCount = (itemsRowsHtml.match(/<tr[\s>]/gi) || []).length;
+  const fillerRowCount = renderedItemRowCount > 0 ? Math.max(0, MIN_ITEM_ROWS - renderedItemRowCount) : 0;
+  const fillerRowsHtml = Array.from({ length: fillerRowCount })
+    .map(
+      () => `
+        <tr class="filler-row">
+          <td>&nbsp;</td>
+          <td>&nbsp;</td>
+          <td>&nbsp;</td>
+          <td>&nbsp;</td>
+          <td>&nbsp;</td>
+          <td>&nbsp;</td>
+          <td>&nbsp;</td>
+          <td>&nbsp;</td>
+          <td>&nbsp;</td>
+        </tr>
+      `
+    )
+    .join("");
+  const tableBodyHtml = itemsRowsHtml ? `${itemsRowsHtml}${fillerRowsHtml}` : "";
+
+  // Payment Method & Cheque Details
   const paymentMethod = (doc.paymentMethod || "cash").toLowerCase();
-  const chequeBank = escapeHtml(doc.chequeBank || "-");
+  const isChequePayment = paymentMethod === "cheque";
+  const chequeBank = escapeHtml(doc.chequeBank || (doc as any).bankName || "-");
   const chequeNo = escapeHtml(doc.chequeNo || "-");
-  const chequeDate = doc.chequeDate ? formatDate(doc.chequeDate) : "-";
+  const chequeDate = doc.chequeDate ? escapeHtml(formatDateOnly(doc.chequeDate)) : "-";
 
   // Financial summary (Authoritative backend values)
   const orderTotal = Number(doc.orderTotal || (doc as any).subtotal || 0);
   const discountVal = Number(doc.discount || 0);
   const grossAfterDiscount = Math.max(0, orderTotal - discountVal);
   const returnTotalVal = Number(doc.returnTotal || 0);
+
+  // Market Returns Breakdown
+  const rawReturns: any[] =
+    Array.isArray((doc as any).returns) && (doc as any).returns.length > 0
+      ? (doc as any).returns
+      : Array.isArray((doc as any).returnItems)
+      ? (doc as any).returnItems
+      : [];
+  const hasMarketReturns = rawReturns.length > 0 || returnTotalVal > 0;
+  const returnBreakdownRowsHtml = rawReturns
+    .map((ret: any) => {
+      const rName = escapeHtml(
+        ret.itemName ||
+          ret.productName ||
+          ret.product?.displayName ||
+          ret.product?.name ||
+          ret.itemCode ||
+          "Returned Item"
+      );
+      const rQty = Number(ret.quantity || 0);
+      const rVal = Number(
+        ret.returnTotal !== undefined && ret.returnTotal !== null
+          ? ret.returnTotal
+          : ret.lineTotal !== undefined && ret.lineTotal !== null
+          ? ret.lineTotal
+          : rQty * Number(ret.returnPrice || 0)
+      );
+      const cond = formatReturnCondition(ret.condition);
+      return `
+        <tr>
+          <td style="text-align: left; font-weight: 600; color: #0f172a;">${rName}</td>
+          <td style="text-align: center;">
+            <span style="display: inline-block; padding: 1px 4px; border-radius: 3px; font-size: 8px; font-weight: 700; background-color: ${cond.bg}; color: ${cond.color}; border: 1px solid ${cond.border};">
+              ${cond.label}
+            </span>
+          </td>
+          <td style="text-align: center; font-family: monospace; font-weight: 700;">${rQty}</td>
+          <td style="text-align: right; font-family: monospace; font-weight: 700; color: #b91c1c;">
+            ${rVal.toLocaleString("en-LK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          </td>
+        </tr>
+      `;
+    })
+    .join("");
   const baseForDiscount = Math.max(0, orderTotal - returnTotalVal);
   const discountPercentVal =
     typeof (doc as any).discountPercent === "number" && (doc as any).discountPercent > 0
@@ -306,10 +413,8 @@ export const generateInvoiceHtml = (
 
   const orderTotalRsCts = splitRsCts(orderTotal);
   const discountRsCts = splitRsCts(discountVal);
-  const grossAfterDiscountRsCts = splitRsCts(grossAfterDiscount);
   const returnTotalRsCts = splitRsCts(returnTotalVal);
   const netTotalRsCts = splitRsCts(netTotalVal);
-  const paidAmountRsCts = splitRsCts(paidAmountVal);
   const dueAmountRsCts = splitRsCts(dueAmountVal);
 
   return `<!DOCTYPE html>
@@ -357,9 +462,9 @@ export const generateInvoiceHtml = (
       gap: 10px;
     }
     .brand-logo {
-      height: 48px;
-      max-width: 120px;
-      object-fit: contain;
+      height: 44px;
+      width: 68px;
+      flex-shrink: 0;
     }
     .brand-title {
       font-size: 18px;
@@ -453,11 +558,25 @@ export const generateInvoiceHtml = (
       border: 1.5px solid #000;
       margin-bottom: 0;
     }
+    table.items-table thead {
+      display: table-header-group;
+    }
     table.items-table th, table.items-table td {
       border: 1px solid #000;
-      padding: 4px 6px;
+      padding: 5px 6px;
       font-size: 10.5px;
       vertical-align: middle;
+    }
+    table.items-table tr.filler-row td {
+      height: 28px;
+      padding: 4px 6px;
+      border-left: 1px solid #000;
+      border-right: 1px solid #000;
+      border-top: 1px solid #e2e8f0;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    table.items-table tr.filler-row:last-child td {
+      border-bottom: 1.5px solid #000;
     }
     table.items-table th {
       background-color: #f1f5f9;
@@ -471,8 +590,9 @@ export const generateInvoiceHtml = (
     }
     .bottom-section {
       display: flex;
+      margin-top: 10px;
       border: 1.5px solid #000;
-      border-top: none;
+      border-top: 2px solid #1e293b;
       width: 100%;
       font-size: 10.5px;
       page-break-inside: avoid;
@@ -535,6 +655,39 @@ export const generateInvoiceHtml = (
       flex-grow: 1;
       padding-bottom: 1px;
       font-weight: 700;
+    }
+    .returns-breakdown {
+      margin-top: 10px;
+      padding-top: 6px;
+      border-top: 1px dashed #cbd5e1;
+    }
+    .returns-title {
+      font-weight: 800;
+      text-transform: uppercase;
+      color: #b91c1c;
+      font-size: 9.5px;
+      margin-bottom: 4px;
+      letter-spacing: 0.25px;
+    }
+    table.returns-subtable {
+      width: 100%;
+      border-collapse: collapse;
+      border: 1px solid #cbd5e1;
+      font-size: 9px;
+    }
+    table.returns-subtable th {
+      background-color: #fef2f2;
+      color: #991b1b;
+      font-weight: 800;
+      text-transform: uppercase;
+      padding: 3px 4px;
+      border: 1px solid #fecaca;
+      font-size: 8.5px;
+    }
+    table.returns-subtable td {
+      padding: 3px 4px;
+      border: 1px solid #e2e8f0;
+      vertical-align: middle;
     }
     .totals-side {
       width: 50%;
@@ -620,7 +773,7 @@ export const generateInvoiceHtml = (
     <!-- Header Section -->
     <div class="header-sec">
       <div class="brand-block">
-        <img src="${JSP_LOGO_BASE64}" alt="JSP Logo" class="brand-logo" />
+        ${JSP_LOTUS_EMBLEM_SVG}
         <div>
           <div class="brand-title">${escapeHtml(documentTitle)}</div>
           <div class="brand-company">${escapeHtml(COMPANY_DETAILS.name)}</div>
@@ -638,6 +791,14 @@ export const generateInvoiceHtml = (
           <span>${isOrder ? "Order No :-" : "Invoice No :-"}</span>
           <span style="font-family: monospace; color: #b91c1c;">${escapeHtml(docNo)}</span>
         </div>
+        ${
+          linkedOrderNo
+            ? `<div class="meta-row">
+                <div class="meta-label">Order No</div>
+                <div class="meta-value" style="font-family: monospace; color: #0f766e;">${escapeHtml(linkedOrderNo)}</div>
+              </div>`
+            : ""
+        }
         <div class="meta-row">
           <div class="meta-label">Date</div>
           <div class="meta-value">${formatDate(doc.createdAt)}</div>
@@ -692,9 +853,9 @@ export const generateInvoiceHtml = (
       </thead>
       <tbody>
         ${
-          itemsRowsHtml ||
+          tableBodyHtml ||
           `<tr>
-            <td colspan="9" style="text-align: center; color: #475569; padding: 12px;">No items fulfilled</td>
+            <td colspan="9" style="text-align: center; color: #475569; padding: 80px 12px;">No items fulfilled</td>
           </tr>`
         }
       </tbody>
@@ -721,24 +882,58 @@ export const generateInvoiceHtml = (
             </div>
           </div>
 
-          <div class="cheque-details">
-            <div class="cheque-row">
-              <span class="cheque-label">Bank:</span>
-              <span class="cheque-line">${paymentMethod === "cheque" ? chequeBank : ""}</span>
-            </div>
-            <div class="cheque-row">
-              <span class="cheque-label">Cheque No:</span>
-              <span class="cheque-line" style="font-family: monospace;">${paymentMethod === "cheque" ? chequeNo : ""}</span>
-            </div>
-            <div class="cheque-row">
-              <span class="cheque-label">Date:</span>
-              <span class="cheque-line">${paymentMethod === "cheque" ? chequeDate : ""}</span>
-            </div>
-          </div>
+          ${
+            isChequePayment
+              ? `<div class="cheque-details">
+                  <div class="cheque-row">
+                    <span class="cheque-label">Bank:</span>
+                    <span class="cheque-line">${chequeBank}</span>
+                  </div>
+                  <div class="cheque-row">
+                    <span class="cheque-label">Cheque No:</span>
+                    <span class="cheque-line" style="font-family: monospace;">${chequeNo}</span>
+                  </div>
+                  <div class="cheque-row">
+                    <span class="cheque-label">Date:</span>
+                    <span class="cheque-line">${chequeDate}</span>
+                  </div>
+                </div>`
+              : ""
+          }
+
+          ${
+            hasMarketReturns
+              ? `<div class="returns-breakdown">
+                  <div class="returns-title">Market Returns Deducted</div>
+                  ${
+                    returnBreakdownRowsHtml
+                      ? `<table class="returns-subtable">
+                          <thead>
+                            <tr>
+                              <th style="text-align: left;">Product</th>
+                              <th style="width: 22%;">Cond.</th>
+                              <th style="width: 12%;">Qty</th>
+                              <th style="width: 24%; text-align: right;">Value (Rs.)</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            ${returnBreakdownRowsHtml}
+                          </tbody>
+                        </table>`
+                      : `<div style="font-size: 9.5px; color: #b91c1c; font-weight: 700;">
+                          Return credit deducted: Rs. ${returnTotalVal.toLocaleString("en-LK", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2
+                          })}
+                        </div>`
+                  }
+                </div>`
+              : ""
+          }
         </div>
       </div>
 
-      <!-- Totals Table -->
+      <!-- Totals Table (Simplified: Total, conditional Discount, conditional Market Returns, Grand Total, Due Balance) -->
       <div class="totals-side">
         <table class="totals-table">
           <tbody>
@@ -747,30 +942,28 @@ export const generateInvoiceHtml = (
               <td class="total-rs-col">${orderTotalRsCts.rs}</td>
               <td class="total-cts-col">${orderTotalRsCts.cts}</td>
             </tr>
-            <tr>
-              <td class="total-title-col">Less Discount${discountPercentVal > 0 ? ` (${discountPercentVal}%)` : ""}</td>
-              <td class="total-rs-col" style="color: #b91c1c;">${discountRsCts.rs}</td>
-              <td class="total-cts-col" style="color: #b91c1c;">${discountRsCts.cts}</td>
-            </tr>
-            <tr>
-              <td class="total-title-col">Gross Total</td>
-              <td class="total-rs-col">${grossAfterDiscountRsCts.rs}</td>
-              <td class="total-cts-col">${grossAfterDiscountRsCts.cts}</td>
-            </tr>
-            <tr>
-              <td class="total-title-col">Market Returns</td>
-              <td class="total-rs-col" style="color: #b91c1c;">${returnTotalRsCts.rs}</td>
-              <td class="total-cts-col" style="color: #b91c1c;">${returnTotalRsCts.cts}</td>
-            </tr>
+            ${
+              discountVal > 0
+                ? `<tr>
+                    <td class="total-title-col">Less Discount${discountPercentVal > 0 ? ` (${discountPercentVal}%)` : ""}</td>
+                    <td class="total-rs-col" style="color: #b91c1c;">${discountRsCts.rs}</td>
+                    <td class="total-cts-col" style="color: #b91c1c;">${discountRsCts.cts}</td>
+                  </tr>`
+                : ""
+            }
+            ${
+              returnTotalVal > 0
+                ? `<tr>
+                    <td class="total-title-col">Market Returns</td>
+                    <td class="total-rs-col" style="color: #b91c1c;">${returnTotalRsCts.rs}</td>
+                    <td class="total-cts-col" style="color: #b91c1c;">${returnTotalRsCts.cts}</td>
+                  </tr>`
+                : ""
+            }
             <tr class="grand-total-row">
               <td class="total-title-col" style="text-transform: uppercase;">Grand Total</td>
               <td class="total-rs-col">${netTotalRsCts.rs}</td>
               <td class="total-cts-col">${netTotalRsCts.cts}</td>
-            </tr>
-            <tr>
-              <td class="total-title-col">Paid Amount</td>
-              <td class="total-rs-col" style="color: #059669;">${paidAmountRsCts.rs}</td>
-              <td class="total-cts-col" style="color: #059669;">${paidAmountRsCts.cts}</td>
             </tr>
             <tr class="due-balance-row">
               <td class="total-title-col" style="text-transform: uppercase;">Due Balance</td>
@@ -901,12 +1094,16 @@ export const generateInvoicePdf = async (
 export const printInvoice = async (
   doc: Sale | Order,
   options?: InvoicePdfOptions
-): Promise<void> => {
+): Promise<SafePrintResult> => {
   const html = generateInvoiceHtml(doc, options);
-  await Print.printAsync({
+  const isOrder = options?.isOrder ?? (!("invoiceNo" in doc) && "orderNo" in doc);
+  const docNo = "invoiceNo" in doc ? doc.invoiceNo : (doc as Order).orderNo || "Invoice";
+  return await safePrintHtml({
     html,
     width: 595,
-    height: 842
+    height: 842,
+    fallbackFilename: `JSP_${isOrder ? "Order" : "Invoice"}_${docNo}`,
+    fallbackDialogTitle: `Print JSP Distributors ${isOrder ? "Order" : "Invoice"} - ${docNo}`
   });
 };
 
@@ -917,45 +1114,47 @@ export const shareInvoicePdf = async (
   doc: Sale | Order,
   options?: InvoicePdfOptions
 ): Promise<void> => {
-  let isAvailable = false;
-  try {
-    isAvailable = await Sharing.isAvailableAsync();
-  } catch (checkErr) {
-    console.warn("Sharing.isAvailableAsync check warning:", checkErr);
-    isAvailable = true;
-  }
-
-  if (!isAvailable) {
-    throw new Error(
-      "Sharing is not available on this device. You can preview the invoice or use Print to save as PDF."
-    );
-  }
-
-  const { uri } = await generateInvoicePdf(doc, options);
-  const isOrder = options?.isOrder ?? (!("invoiceNo" in doc) && "orderNo" in doc);
-  const docNo = "invoiceNo" in doc ? doc.invoiceNo : (doc as Order).orderNo || "Invoice";
-  const shareableUri = uri.startsWith("file://") ? uri : `file://${uri}`;
-
-  try {
-    await Sharing.shareAsync(shareableUri, {
-      mimeType: "application/pdf",
-      dialogTitle: `Share JSP Distributors ${isOrder ? "Order" : "Invoice"} - ${docNo}`,
-      UTI: "com.adobe.pdf"
-    });
-  } catch (shareErr: any) {
-    const errMsg = String(shareErr?.message || "").toLowerCase();
-    if (
-      errMsg.includes("canceled") ||
-      errMsg.includes("cancelled") ||
-      errMsg.includes("dismissed") ||
-      errMsg.includes("user did not share") ||
-      errMsg.includes("abort")
-    ) {
-      // User cancelled/dismissed share sheet; non-error state
-      return;
+  await runExclusivePrintTask(async () => {
+    let isAvailable = false;
+    try {
+      isAvailable = await Sharing.isAvailableAsync();
+    } catch (checkErr) {
+      console.warn("Sharing.isAvailableAsync check warning:", checkErr);
+      isAvailable = true;
     }
-    console.error("[Native PDF Share Failure]", shareErr);
-    throw shareErr;
-  }
+
+    if (!isAvailable) {
+      throw new Error(
+        "Sharing is not available on this device. You can preview the invoice or use Print to save as PDF."
+      );
+    }
+
+    const { uri } = await generateInvoicePdf(doc, options);
+    const isOrder = options?.isOrder ?? (!("invoiceNo" in doc) && "orderNo" in doc);
+    const docNo = "invoiceNo" in doc ? doc.invoiceNo : (doc as Order).orderNo || "Invoice";
+    const shareableUri = uri.startsWith("file://") ? uri : `file://${uri}`;
+
+    try {
+      await Sharing.shareAsync(shareableUri, {
+        mimeType: "application/pdf",
+        dialogTitle: `Share JSP Distributors ${isOrder ? "Order" : "Invoice"} - ${docNo}`,
+        UTI: "com.adobe.pdf"
+      });
+    } catch (shareErr: any) {
+      const errMsg = String(shareErr?.message || "").toLowerCase();
+      if (
+        errMsg.includes("canceled") ||
+        errMsg.includes("cancelled") ||
+        errMsg.includes("dismissed") ||
+        errMsg.includes("user did not share") ||
+        errMsg.includes("abort")
+      ) {
+        // User cancelled/dismissed share sheet; non-error state
+        return;
+      }
+      console.error("[Native PDF Share Failure]", shareErr);
+      throw shareErr;
+    }
+  });
 };
 

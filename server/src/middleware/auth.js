@@ -17,13 +17,17 @@ const requireAuth = async (req, res, next) => {
       return res.status(401).json({ message: "Unauthorized" });
     }
 
+    const accountStatus = user.status || "active";
+    if (accountStatus !== "active") {
+      return res.status(403).json({ message: "Your account is inactive. Please contact admin." });
+    }
+
     if (user.role === "admin") {
       req.user = user;
       return next();
     }
 
     const approvalStatus = user.approvalStatus || "approved";
-    const accountStatus = user.status || "active";
 
     if (approvalStatus === "rejected") {
       return res.status(403).json({ message: "Your account request has been rejected." });
@@ -31,10 +35,6 @@ const requireAuth = async (req, res, next) => {
 
     if (approvalStatus !== "approved") {
       return res.status(403).json({ message: "Your account is pending admin approval." });
-    }
-
-    if (accountStatus !== "active") {
-      return res.status(403).json({ message: "Your account is inactive. Please contact admin." });
     }
 
     req.user = user;

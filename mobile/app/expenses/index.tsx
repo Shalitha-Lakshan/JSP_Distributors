@@ -279,7 +279,7 @@ export default function TripExpensesScreen() {
               style={styles.textInput}
               placeholder={`e.g. ${
                 selectedCategory === "Fuel"
-                  ? "Negombo Shell 20L diesel"
+                  ? "Padaviya Ceypetco 20L diesel"
                   : selectedCategory === "Food"
                   ? "Driver & rep lunch"
                   : selectedCategory === "Toll"

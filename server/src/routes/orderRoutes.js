@@ -20,6 +20,6 @@ router.get("/:id", requireAuth, getOrder);
 router.put("/:id", requireAuth, requireRole(["admin", "manager", "rep"]), updateOrder);
 router.patch("/:id/cancel", requireAuth, cancelOrder);
 router.post("/:id/deliver", requireAuth, deliverOrder);
-router.delete("/:id", requireAuth, deleteOrder);
+router.delete("/:id", requireAuth, requireRole(["admin", "manager"]), deleteOrder);
 
 module.exports = router;

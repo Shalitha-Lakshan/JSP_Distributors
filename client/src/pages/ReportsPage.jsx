@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../api/client";
+import { getLocalDateString } from "../utils/date";
 
 const formatCurrency = (value) => `Rs. ${Number(value || 0).toLocaleString("en-LK")}`;
 
 const formatDateTime = (value) =>
   value ? new Date(value).toLocaleString("en-LK") : "-";
 
-const toDateInput = (value) => value.toISOString().slice(0, 10);
+const toDateInput = (value) => getLocalDateString(value);
 
 const startOfDay = (value) => new Date(value.getFullYear(), value.getMonth(), value.getDate());
 
@@ -36,16 +37,27 @@ const ReportsPage = () => {
       setLoading(true);
       setError("");
       try {
+        const rangeParams = {
+          ...(dateFrom ? { from: dateFrom } : {}),
+          ...(dateTo ? { to: dateTo } : {})
+        };
+        const scopedParams = {
+          ...rangeParams,
+          ...(role === "rep" ? { mine: "true" } : {})
+        };
         const [salesRes, ordersRes, paymentsRes] = await Promise.all([
           api.get("/api/sales", {
             headers: authHeader,
-            params: role === "rep" ? { mine: "true" } : undefined
+            params: scopedParams
           }),
           api.get("/api/orders", {
             headers: authHeader,
-            params: role === "rep" ? { mine: "true" } : undefined
+            params: scopedParams
           }),
-          api.get("/api/payments", { headers: authHeader })
+          api.get("/api/payments", {
+            headers: authHeader,
+            params: rangeParams
+          })
         ]);
         setSales(salesRes.data || []);
         setOrders(ordersRes.data || []);
@@ -58,7 +70,7 @@ const ReportsPage = () => {
     };
 
     load();
-  }, [role]);
+  }, [role, dateFrom, dateTo]);
 
   const range = useMemo(() => {
     const from = startOfDay(new Date(dateFrom));

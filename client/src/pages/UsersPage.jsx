@@ -16,10 +16,15 @@ const UsersPage = () => {
   const [approvedUsers, setApprovedUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
   const [selectedUser, setSelectedUser] = useState(null);
   const [roleDraft, setRoleDraft] = useState("rep");
   const [statusDraft, setStatusDraft] = useState("active");
   const [rejectionReason, setRejectionReason] = useState("");
+  const [resetTarget, setResetTarget] = useState(null);
+  const [tempPassword, setTempPassword] = useState("");
+  const [resettingPassword, setResettingPassword] = useState(false);
+  const [resetError, setResetError] = useState("");
 
   const authHeader = useMemo(() => {
     const token = localStorage.getItem("token");
@@ -82,17 +87,46 @@ const UsersPage = () => {
     }
   };
 
+  const currentUserId = useMemo(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem("user") || "{}");
+      return parsed.id || parsed._id || "";
+    } catch {
+      return "";
+    }
+  }, []);
+
   const handleRoleUpdate = async () => {
     if (!selectedUser) {
       return;
     }
 
+    if (roleDraft === selectedUser.role) {
+      return;
+    }
+
+    if (currentUserId && String(selectedUser._id) === String(currentUserId)) {
+      setError("You cannot change your own admin role while signed in.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Change role for "${selectedUser.name}" from ${formatRoleName(
+        selectedUser.role
+      )} to ${formatRoleName(roleDraft)}?\n\nමෙම පරිශීලකයාගේ තනතුර වෙනස් කිරීමට ඔබට විශ්වාසද?`
+    );
+    if (!confirmed) {
+      return;
+    }
+
+    setError("");
     try {
       await api.patch(
         `/api/users/${selectedUser._id}/role`,
         { role: roleDraft },
         { headers: authHeader }
       );
+      setSelectedUser((prev) => (prev ? { ...prev, role: roleDraft } : prev));
       await loadUsers();
     } catch (err) {
       setError(err.response?.data?.message || "Failed to update role");
@@ -104,12 +138,39 @@ const UsersPage = () => {
       return;
     }
 
+    if (statusDraft === selectedUser.status) {
+      return;
+    }
+
+    if (
+      currentUserId &&
+      String(selectedUser._id) === String(currentUserId) &&
+      statusDraft !== "active"
+    ) {
+      setError("You cannot deactivate your own active admin account.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Change account status for "${selectedUser.name}" from ${String(
+        selectedUser.status || "active"
+      ).toUpperCase()} to ${statusDraft.toUpperCase()}?${statusDraft === "inactive"
+        ? "\n\nThis user will immediately lose login and API access. (මෙම ගිණුම අක්‍රිය කළ විට පිවිසීම අවහිර වේ.)"
+        : ""
+      }`
+    );
+    if (!confirmed) {
+      return;
+    }
+
+    setError("");
     try {
       await api.patch(
         `/api/users/${selectedUser._id}/status`,
         { status: statusDraft },
         { headers: authHeader }
       );
+      setSelectedUser((prev) => (prev ? { ...prev, status: statusDraft } : prev));
       await loadUsers();
     } catch (err) {
       setError(err.response?.data?.message || "Failed to update status");
@@ -124,6 +185,50 @@ const UsersPage = () => {
     await handleReject(user, reason);
   };
 
+  const openResetPasswordModal = (user) => {
+    setResetTarget(user);
+    setTempPassword("");
+    setResetError("");
+  };
+
+  const closeResetPasswordModal = () => {
+    setResetTarget(null);
+    setTempPassword("");
+    setResetError("");
+    setResettingPassword(false);
+  };
+
+  const handleConfirmResetPassword = async (e) => {
+    e.preventDefault();
+    if (!resetTarget) return;
+
+    const trimmed = tempPassword.trim();
+    if (trimmed.length < 6) {
+      setResetError("Temporary password must be at least 6 characters.");
+      return;
+    }
+
+    setResettingPassword(true);
+    setResetError("");
+    setError("");
+    setSuccess("");
+    try {
+      await api.patch(
+        `/api/users/${resetTarget._id}/reset-password`,
+        { newPassword: trimmed },
+        { headers: authHeader }
+      );
+      setSuccess(
+        `Password reset for ${resetTarget.name} (${resetTarget.email}). Share the temporary password securely with the user.`
+      );
+      closeResetPasswordModal();
+    } catch (err) {
+      setResetError(err.response?.data?.message || "Failed to reset password.");
+    } finally {
+      setResettingPassword(false);
+    }
+  };
+
   return (
     <section className="space-y-6">
       <div className="rounded-2xl bg-white/80 p-6 shadow">
@@ -134,6 +239,18 @@ const UsersPage = () => {
       {error && (
         <div className="rounded-2xl border border-clay/30 bg-clay/10 px-4 py-3 text-sm text-clay">
           {error}
+        </div>
+      )}
+      {success && (
+        <div className="rounded-2xl border border-leaf/30 bg-leaf/10 px-4 py-3 text-sm text-leaf flex items-center justify-between gap-3">
+          <span>{success}</span>
+          <button
+            type="button"
+            onClick={() => setSuccess("")}
+            className="text-xs font-bold text-leaf/80 hover:text-leaf"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
@@ -344,13 +461,22 @@ const UsersPage = () => {
                     </>
                   )}
                   {selectedUser.approvalStatus === "approved" && (
-                    <button
-                      className="rounded-full bg-ink px-4 py-2 text-xs font-semibold text-sand"
-                      onClick={handleStatusUpdate}
-                      type="button"
-                    >
-                      Update Status
-                    </button>
+                    <>
+                      <button
+                        className="rounded-full bg-ink px-4 py-2 text-xs font-semibold text-sand"
+                        onClick={handleStatusUpdate}
+                        type="button"
+                      >
+                        Update Status
+                      </button>
+                      <button
+                        className="rounded-full border border-clay/40 bg-clay/10 px-4 py-2 text-xs font-semibold text-clay hover:bg-clay/20 transition"
+                        onClick={() => openResetPasswordModal(selectedUser)}
+                        type="button"
+                      >
+                        Reset Password
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -358,6 +484,84 @@ const UsersPage = () => {
               <div className="mt-4 text-sm text-ink/60">Select a user to view details.</div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Admin Reset Password Modal */}
+      {resetTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm px-4">
+          <form
+            onSubmit={handleConfirmResetPassword}
+            className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl border border-slatewash space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slatewash pb-3">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-widest text-clay">
+                  Admin Password Reset
+                </span>
+                <h3 className="text-lg font-bold text-ink mt-0.5">
+                  Reset Password for {resetTarget.name}
+                </h3>
+                <p className="text-xs text-ink/60">{resetTarget.email}</p>
+              </div>
+              <button
+                type="button"
+                onClick={closeResetPasswordModal}
+                disabled={resettingPassword}
+                className="text-xs font-bold text-ink/50 hover:text-ink px-2 py-1"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 leading-relaxed">
+              Set a temporary password (minimum 6 characters) and share it with the staff member so they can sign in immediately.
+              <div className="mt-1">තාවකාලික මුරපදයක් (අක්ෂර 6ක් හෝ ඊට වැඩි) ඇතුළත් කර පරිශීලකයාට ලබා දෙන්න.</div>
+            </div>
+
+            {resetError && (
+              <div className="rounded-xl border border-clay/40 bg-clay/10 px-3 py-2 text-xs font-medium text-clay">
+                {resetError}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-bold uppercase text-ink/70 mb-1.5">
+                Temporary Password *
+              </label>
+              <input
+                type="text"
+                minLength={6}
+                required
+                className="w-full rounded-xl border border-slatewash px-3.5 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-clay/20 focus:border-clay"
+                placeholder="e.g. Jsp@2026"
+                value={tempPassword}
+                onChange={(e) => {
+                  setTempPassword(e.target.value);
+                  if (resetError) setResetError("");
+                }}
+                disabled={resettingPassword}
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slatewash/60">
+              <button
+                type="button"
+                onClick={closeResetPasswordModal}
+                disabled={resettingPassword}
+                className="rounded-xl border border-slatewash px-4 py-2 text-xs font-semibold text-ink hover:bg-slatewash/40"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={resettingPassword || tempPassword.trim().length < 6}
+                className="rounded-xl bg-clay px-5 py-2 text-xs font-bold text-white hover:bg-clay/90 disabled:opacity-50"
+              >
+                {resettingPassword ? "Resetting..." : "Confirm Password Reset"}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </section>

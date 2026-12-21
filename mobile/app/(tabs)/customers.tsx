@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   FlatList,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -38,6 +39,11 @@ import { syncMetadataRepository } from "../../src/database/repositories/syncMeta
 import { useNetworkStatus } from "../../src/hooks/useNetworkStatus";
 import { LastSyncedLabel } from "../../src/components/common/LastSyncedLabel";
 import { assertOnline } from "../../src/utils/networkGuard";
+import {
+  CUSTOM_ROUTE_VALUE,
+  OFFICIAL_DELIVERY_ROUTES,
+  isOfficialRoute
+} from "../../src/constants/routes";
 
 export default function CustomersScreen() {
   const router = useRouter();
@@ -62,6 +68,7 @@ export default function CustomersScreen() {
   // Search and filter state
   const [search, setSearch] = useState("");
   const [selectedType, setSelectedType] = useState<CustomerFilterOption>("all");
+  const [selectedRoute, setSelectedRoute] = useState<string>("all");
 
   // 300ms search debounce
   const debouncedSearch = useDebounce(search, 300);
@@ -133,21 +140,33 @@ export default function CustomersScreen() {
         }
       }
 
-      // 2. Debounced Search (Name, Phone, Address)
+      // 2. Route Filter
+      if (selectedRoute !== "all") {
+        const custRoute = (c.route || "").trim();
+        if (selectedRoute === CUSTOM_ROUTE_VALUE) {
+          if (!custRoute || isOfficialRoute(custRoute)) return false;
+        } else if (custRoute !== selectedRoute) {
+          return false;
+        }
+      }
+
+      // 3. Debounced Search (Name, Phone, Address, Route)
       const q = debouncedSearch.trim().toLowerCase();
       if (!q) return true;
 
       const matchesName = c.name?.toLowerCase().includes(q);
       const matchesPhone = c.phone?.toLowerCase().includes(q);
       const matchesAddress = c.address?.toLowerCase().includes(q);
+      const matchesRoute = c.route?.toLowerCase().includes(q);
 
-      return matchesName || matchesPhone || matchesAddress;
+      return matchesName || matchesPhone || matchesAddress || matchesRoute;
     });
-  }, [customers, selectedType, debouncedSearch]);
+  }, [customers, selectedType, selectedRoute, debouncedSearch]);
 
   const handleResetFilters = () => {
     setSearch("");
     setSelectedType("all");
+    setSelectedRoute("all");
   };
 
   const navigateToCustomer = (customer: Customer) => {
@@ -257,6 +276,74 @@ export default function CustomersScreen() {
           counts={typeCounts}
         />
 
+        {/* Delivery Route Filter Chips */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.routeFilterScroll}
+          style={styles.routeFilterWrap}
+        >
+          <TouchableOpacity
+            style={[
+              styles.routeFilterChip,
+              selectedRoute === "all" && styles.routeFilterChipActive
+            ]}
+            onPress={() => setSelectedRoute("all")}
+            activeOpacity={0.75}
+          >
+            <Text
+              style={[
+                styles.routeFilterText,
+                selectedRoute === "all" && styles.routeFilterTextActive
+              ]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+            >
+              All Routes
+            </Text>
+          </TouchableOpacity>
+          {OFFICIAL_DELIVERY_ROUTES.map((r) => {
+            const active = selectedRoute === r.value;
+            return (
+              <TouchableOpacity
+                key={r.id}
+                style={[styles.routeFilterChip, active && styles.routeFilterChipActive]}
+                onPress={() => setSelectedRoute(active ? "all" : r.value)}
+                activeOpacity={0.75}
+              >
+                <Text
+                  style={[styles.routeFilterText, active && styles.routeFilterTextActive]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.2}
+                >
+                  {r.english} ({r.sinhala})
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+          <TouchableOpacity
+            style={[
+              styles.routeFilterChip,
+              selectedRoute === CUSTOM_ROUTE_VALUE && styles.routeFilterChipActive
+            ]}
+            onPress={() =>
+              setSelectedRoute(selectedRoute === CUSTOM_ROUTE_VALUE ? "all" : CUSTOM_ROUTE_VALUE)
+            }
+            activeOpacity={0.75}
+          >
+            <Text
+              style={[
+                styles.routeFilterText,
+                selectedRoute === CUSTOM_ROUTE_VALUE && styles.routeFilterTextActive
+              ]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+            >
+              Other Routes
+            </Text>
+          </TouchableOpacity>
+        </ScrollView>
+
         {/* Customer List / States */}
         {isLoading ? (
           <View style={styles.centered}>
@@ -322,7 +409,7 @@ export default function CustomersScreen() {
                     : "No customers found under the selected category."}
                 </Text>
 
-                {(debouncedSearch.trim().length > 0 || selectedType !== "all") && (
+                {(debouncedSearch.trim().length > 0 || selectedType !== "all" || selectedRoute !== "all") && (
                   <TouchableOpacity
                     style={styles.resetFiltersBtn}
                     onPress={handleResetFilters}
@@ -421,6 +508,34 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     marginBottom: 0
+  },
+  routeFilterWrap: {
+    marginBottom: Spacing.sm
+  },
+  routeFilterScroll: {
+    gap: Spacing.xs,
+    paddingVertical: 2
+  },
+  routeFilterChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: BorderRadius.full,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border
+  },
+  routeFilterChipActive: {
+    backgroundColor: Colors.leaf,
+    borderColor: Colors.leaf
+  },
+  routeFilterText: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: Colors.textSecondary
+  },
+  routeFilterTextActive: {
+    color: Colors.textInverse,
+    fontWeight: "700"
   },
   columnWrapper: {
     justifyContent: "space-between",

@@ -9,18 +9,25 @@ import {
   TouchableOpacity,
   View
 } from "react-native";
-import { Building2, MapPin, Phone, ShieldCheck, User } from "lucide-react-native";
+import { Building2, CheckCircle2, MapPin, Navigation, Phone, ShieldCheck } from "lucide-react-native";
 import { CustomerType } from "../../types";
 import { Input } from "../common/Input";
 import { Button } from "../common/Button";
 import { validateSriLankanPhone } from "../../utils/validation";
 import { useResponsive } from "../../hooks/useResponsive";
 import { BorderRadius, Colors, Spacing, Typography } from "../../theme/colors";
+import {
+  CUSTOM_ROUTE_OPTION,
+  CUSTOM_ROUTE_VALUE,
+  OFFICIAL_DELIVERY_ROUTES,
+  isOfficialRoute
+} from "../../constants/routes";
 
 export interface CustomerFormData {
   name: string;
   phone: string;
   address: string;
+  route: string;
   customerType: CustomerType;
 }
 
@@ -50,9 +57,20 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
 }) => {
   const { isTablet, contentMaxWidth } = useResponsive();
 
+  const initialRoute = (initialValues?.route || "").trim();
+  const initialSelectedRoute = !initialRoute
+    ? ""
+    : isOfficialRoute(initialRoute)
+    ? initialRoute
+    : CUSTOM_ROUTE_VALUE;
+
   const [name, setName] = useState(initialValues?.name || "");
   const [phone, setPhone] = useState(initialValues?.phone || "");
   const [address, setAddress] = useState(initialValues?.address || "");
+  const [selectedRoute, setSelectedRoute] = useState<string>(initialSelectedRoute);
+  const [customRoute, setCustomRoute] = useState(
+    initialSelectedRoute === CUSTOM_ROUTE_VALUE ? initialRoute : ""
+  );
   const [customerType, setCustomerType] = useState<CustomerType>(
     initialValues?.customerType || "retail"
   );
@@ -60,6 +78,7 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
   // Field validation errors
   const [nameError, setNameError] = useState<string | null>(null);
   const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [routeError, setRouteError] = useState<string | null>(null);
 
   const validate = (): boolean => {
     let valid = true;
@@ -81,6 +100,13 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
       setPhoneError(null);
     }
 
+    if (selectedRoute === CUSTOM_ROUTE_VALUE && !customRoute.trim()) {
+      setRouteError("Please enter a custom route name.");
+      valid = false;
+    } else {
+      setRouteError(null);
+    }
+
     return valid;
   };
 
@@ -89,10 +115,14 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
       return;
     }
 
+    const resolvedRoute =
+      selectedRoute === CUSTOM_ROUTE_VALUE ? customRoute.trim() : selectedRoute;
+
     onSubmit({
       name: name.trim(),
       phone: phone.trim(),
       address: address.trim(),
+      route: resolvedRoute,
       customerType
     });
   };
@@ -144,7 +174,7 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
 
           <Input
             label="Physical Address / Town"
-            placeholder="e.g. No. 45, Main Street, Matara"
+            placeholder="e.g. No. 45, Main Street, Padaviya"
             value={address}
             onChangeText={setAddress}
             multiline
@@ -152,6 +182,74 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
             leftIcon={<MapPin size={18} color={Colors.textMuted} />}
             style={styles.addressInput}
           />
+        </View>
+
+        {/* Delivery Route / Area Selection */}
+        <View style={styles.formCard}>
+          <Text style={styles.sectionHeading}>DELIVERY ROUTE / AREA (බෙදාහැරීමේ මාර්ගය)</Text>
+          <Text style={styles.sectionSub}>
+            Assign the customer to one of the official delivery routes or enter a custom route.
+          </Text>
+
+          <View style={styles.routeChipsWrap}>
+            {[...OFFICIAL_DELIVERY_ROUTES, CUSTOM_ROUTE_OPTION].map((option) => {
+              const isSelected = selectedRoute === option.value;
+              return (
+                <TouchableOpacity
+                  key={option.id}
+                  style={[
+                    styles.routeChip,
+                    option.value === CUSTOM_ROUTE_VALUE && styles.routeChipCustom,
+                    isSelected && styles.routeChipSelected
+                  ]}
+                  onPress={() => {
+                    setSelectedRoute(isSelected ? "" : option.value);
+                    if (routeError) setRouteError(null);
+                  }}
+                  activeOpacity={0.75}
+                >
+                  <View style={styles.routeChipTextCol}>
+                    <Text
+                      style={[
+                        styles.routeChipEnglish,
+                        isSelected && styles.routeChipEnglishSelected
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {option.english}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.routeChipSinhala,
+                        isSelected && styles.routeChipSinhalaSelected
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {option.sinhala}
+                    </Text>
+                  </View>
+                  {isSelected && <CheckCircle2 size={16} color={Colors.leaf} />}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {selectedRoute === CUSTOM_ROUTE_VALUE && (
+            <View style={{ marginTop: Spacing.sm }}>
+              <Input
+                label="Custom Route Name"
+                required
+                placeholder="Enter custom route name..."
+                value={customRoute}
+                onChangeText={(val) => {
+                  setCustomRoute(val);
+                  if (routeError) setRouteError(null);
+                }}
+                error={routeError}
+                leftIcon={<Navigation size={18} color={Colors.textMuted} />}
+              />
+            </View>
+          )}
         </View>
 
         {/* Customer Type Selection */}
@@ -272,6 +370,50 @@ const styles = StyleSheet.create({
   addressInput: {
     minHeight: 70,
     textAlignVertical: "top"
+  },
+  routeChipsWrap: {
+    gap: Spacing.xs
+  },
+  routeChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    borderRadius: BorderRadius.lg,
+    borderWidth: 1.2,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surfaceSubtle
+  },
+  routeChipCustom: {
+    borderStyle: "dashed"
+  },
+  routeChipSelected: {
+    borderColor: Colors.leaf,
+    borderStyle: "solid",
+    backgroundColor: Colors.leafLight
+  },
+  routeChipTextCol: {
+    flex: 1,
+    paddingRight: Spacing.sm
+  },
+  routeChipEnglish: {
+    fontSize: Typography.sm,
+    fontWeight: "600",
+    color: Colors.ink
+  },
+  routeChipEnglishSelected: {
+    color: Colors.leaf,
+    fontWeight: "700"
+  },
+  routeChipSinhala: {
+    fontSize: Typography.xs,
+    color: Colors.textSecondary,
+    marginTop: 1
+  },
+  routeChipSinhalaSelected: {
+    color: "#0f766e",
+    fontWeight: "600"
   },
   typesGrid: {
     gap: Spacing.sm

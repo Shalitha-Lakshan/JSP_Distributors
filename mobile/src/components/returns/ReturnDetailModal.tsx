@@ -1,5 +1,7 @@
-import React from "react";
+import React, { useState } from "react";
 import {
+  ActivityIndicator,
+  Alert,
   Modal,
   ScrollView,
   StyleSheet,
@@ -18,7 +20,9 @@ import {
   FileText,
   MapPin,
   Package,
+  Printer,
   Send,
+  Share2,
   Shield,
   Truck,
   User,
@@ -27,6 +31,8 @@ import {
 import { CustomerReturn, CustomerReturnItem } from "../../types";
 import { Card } from "../common/Card";
 import { Badge } from "../common/Badge";
+import { printThermalReturn, shareReturnSlipPdf } from "../../utils/thermalPrint";
+import { isPrintInProgress, isUserCancelledError } from "../../utils/printManager";
 import { BorderRadius, Colors, Spacing, Typography, useAppTheme } from "../../theme/colors";
 
 interface ReturnDetailModalProps {
@@ -60,8 +66,36 @@ export const ReturnDetailModal: React.FC<ReturnDetailModalProps> = ({
   selectedItemCode
 }) => {
   const { theme, isDark } = useAppTheme();
+  const [isPrinting, setIsPrinting] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
 
   if (!returnRecord) return null;
+
+  const handlePrintThermal = async () => {
+    if (isPrinting || isSharing || isPrintInProgress()) return;
+    try {
+      setIsPrinting(true);
+      await printThermalReturn(returnRecord);
+    } catch (err: any) {
+      if (isUserCancelledError(err)) return;
+      Alert.alert("Print Notice", err?.message || "Failed to print 80mm return slip.");
+    } finally {
+      setIsPrinting(false);
+    }
+  };
+
+  const handleSharePdf = async () => {
+    if (isPrinting || isSharing || isPrintInProgress()) return;
+    try {
+      setIsSharing(true);
+      await shareReturnSlipPdf(returnRecord);
+    } catch (err: any) {
+      if (isUserCancelledError(err)) return;
+      Alert.alert("Share Notice", err?.message || "Failed to share return slip PDF.");
+    } finally {
+      setIsSharing(false);
+    }
+  };
 
   // Determine which item to highlight
   const targetItem: CustomerReturnItem =
@@ -535,6 +569,67 @@ export const ReturnDetailModal: React.FC<ReturnDetailModalProps> = ({
             </View>
           </Card>
         </ScrollView>
+
+        {/* Sticky Bottom Print & Share Bar */}
+        <View
+          style={[
+            styles.bottomActionBar,
+            { backgroundColor: theme.surface, borderTopColor: theme.border }
+          ]}
+        >
+          <TouchableOpacity
+            onPress={handlePrintThermal}
+            disabled={isPrinting || isSharing}
+            style={[
+              styles.thermalPrintBtn,
+              { backgroundColor: theme.primary },
+              (isPrinting || isSharing) && { opacity: 0.65 }
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Print 80mm Receipt"
+          >
+            {isPrinting ? (
+              <ActivityIndicator size="small" color={isDark ? "#0b1220" : "#ffffff"} />
+            ) : (
+              <>
+                <Printer
+                  size={16}
+                  color={isDark ? "#0b1220" : "#ffffff"}
+                  style={{ marginRight: 6 }}
+                />
+                <Text
+                  style={[
+                    styles.thermalPrintBtnText,
+                    { color: isDark ? "#0b1220" : "#ffffff" }
+                  ]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.2}
+                >
+                  Print 80mm Receipt
+                </Text>
+              </>
+            )}
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={handleSharePdf}
+            disabled={isPrinting || isSharing}
+            style={[styles.sharePdfBtn, (isPrinting || isSharing) && { opacity: 0.65 }]}
+            accessibilityRole="button"
+            accessibilityLabel="Share PDF or WhatsApp"
+          >
+            {isSharing ? (
+              <ActivityIndicator size="small" color="#ffffff" />
+            ) : (
+              <>
+                <Share2 size={15} color="#ffffff" style={{ marginRight: 5 }} />
+                <Text style={styles.sharePdfBtnText} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+                  Share PDF / WhatsApp
+                </Text>
+              </>
+            )}
+          </TouchableOpacity>
+        </View>
       </SafeAreaView>
     </Modal>
   );
@@ -569,7 +664,44 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: Spacing.base,
-    paddingBottom: Spacing.xxl
+    paddingBottom: Spacing.xl
+  },
+  bottomActionBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.base,
+    paddingVertical: Spacing.sm,
+    borderTopWidth: 1
+  },
+  thermalPrintBtn: {
+    flex: 1.15,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 11,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: BorderRadius.md
+  },
+  thermalPrintBtnText: {
+    fontSize: Typography.xs,
+    fontWeight: "800",
+    color: "#ffffff"
+  },
+  sharePdfBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: Colors.clay,
+    paddingVertical: 11,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: BorderRadius.md
+  },
+  sharePdfBtnText: {
+    fontSize: Typography.xs,
+    fontWeight: "800",
+    color: "#ffffff"
   },
   card: {
     marginBottom: Spacing.base,

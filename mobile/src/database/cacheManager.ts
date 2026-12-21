@@ -3,6 +3,7 @@ import { productsRepository } from "./repositories/productsRepository";
 import { customersRepository } from "./repositories/customersRepository";
 import { salesRepository } from "./repositories/salesRepository";
 import { syncMetadataRepository } from "./repositories/syncMetadataRepository";
+import { offlineOrdersRepository } from "./repositories/offlineOrdersRepository";
 import { Category, Customer, Product, Sale } from "../types";
 
 export interface CacheStatus {
@@ -66,7 +67,8 @@ export const cacheManager = {
       productsRepository.deleteUserProducts(userId),
       customersRepository.deleteUserCustomers(userId),
       salesRepository.deleteUserSales(userId),
-      syncMetadataRepository.deleteUserSyncMetadata(userId)
+      syncMetadataRepository.deleteUserSyncMetadata(userId),
+      offlineOrdersRepository.clearCachedActiveTrip(userId)
     ]);
   },
 

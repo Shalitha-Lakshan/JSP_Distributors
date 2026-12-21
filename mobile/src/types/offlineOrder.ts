@@ -72,6 +72,10 @@ export interface OfflineOrderDraft {
   estimatedSubtotal: number;
   estimatedDiscount: number;
   estimatedTotal: number;
+  paymentMethod?: string;
+  chequeBank?: string;
+  chequeNo?: string;
+  chequeDate?: string;
   syncStatus: OfflineOrderSyncStatus;
   idempotencyKey: string; // Stable idempotency key
   lastSyncAttemptAt?: string;
@@ -89,6 +93,7 @@ export interface ReviewValidationResult {
   canSync: boolean;
   conflicts: ConflictDetail[];
   recalculatedSubtotal: number;
+  recalculatedReturnTotal?: number;
   recalculatedDiscount: number;
   recalculatedTotal: number;
   currentTrip?: {

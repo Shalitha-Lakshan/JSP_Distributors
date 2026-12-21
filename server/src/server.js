@@ -11,6 +11,10 @@ if (!MONGO_URI) {
   throw new Error("MONGO_URI is required");
 }
 
+if (!process.env.JWT_SECRET || !process.env.JWT_SECRET.trim()) {
+  throw new Error("JWT_SECRET is required");
+}
+
 mongoose
   .connect(MONGO_URI)
   .then(async () => {

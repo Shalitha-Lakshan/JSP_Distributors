@@ -424,6 +424,7 @@ const styles = StyleSheet.create({
   },
   filterChipRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
     marginBottom: Spacing.md
   },

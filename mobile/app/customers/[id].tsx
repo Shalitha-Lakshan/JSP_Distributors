@@ -296,6 +296,33 @@ export default function CustomerProfileScreen() {
                 <Text style={styles.contactTextMuted}>No address specified</Text>
               </View>
             )}
+
+            {customer.route ? (
+              <View style={[styles.contactRow, { marginTop: 4 }]}>
+                <View
+                  style={{
+                    backgroundColor: Colors.leafLight,
+                    borderWidth: 1,
+                    borderColor: "#99f6e4",
+                    borderRadius: BorderRadius.sm,
+                    paddingHorizontal: 8,
+                    paddingVertical: 3,
+                    maxWidth: "100%"
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: Typography.xs,
+                      fontWeight: "700",
+                      color: Colors.leaf
+                    }}
+                    numberOfLines={1}
+                  >
+                    Route: {customer.route}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
           </View>
         </View>
 

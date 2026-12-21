@@ -5,6 +5,7 @@ const customerSchema = new mongoose.Schema(
     name: { type: String, required: true, trim: true },
     phone: { type: String, trim: true },
     address: { type: String, trim: true },
+    route: { type: String, trim: true },
     customerType: {
       type: String,
       enum: ["walk-in", "retail", "wholesale", "credit"],
@@ -16,5 +17,8 @@ const customerSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+customerSchema.index({ route: 1, status: 1 });
+customerSchema.index({ outstandingBalance: -1 });
 
 module.exports = mongoose.model("Customer", customerSchema);

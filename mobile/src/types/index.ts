@@ -118,6 +118,7 @@ export interface Customer {
   name: string;
   phone?: string;
   address?: string;
+  route?: string;
   customerType: CustomerType;
   creditLimit: number;
   outstandingBalance: number;
@@ -130,6 +131,7 @@ export interface CreateCustomerInput {
   name: string;
   phone?: string;
   address?: string;
+  route?: string;
   customerType: CustomerType;
 }
 
@@ -137,6 +139,7 @@ export interface UpdateCustomerInput {
   name?: string;
   phone?: string;
   address?: string;
+  route?: string;
   customerType?: CustomerType;
 }
 
@@ -305,12 +308,14 @@ export interface ReturnItem {
 export interface Sale {
   _id: string;
   invoiceNo: string;
-  orderId?: string;
+  orderId?: string | { _id?: string; orderNo?: string };
+  orderNo?: string;
   customer?: Customer | string | null;
   cashier: User | string;
   tripId?: string;
   items: SaleItem[];
   returns: ReturnItem[];
+  returnItems?: ReturnItem[];
   orderTotal: number;
   returnTotal: number;
   subtotal: number;
@@ -322,6 +327,7 @@ export interface Sale {
   balance: number;
   paymentMethod: PaymentMethod;
   chequeBank?: string;
+  bankName?: string;
   chequeNo?: string;
   chequeDate?: string;
   paymentStatus: PaymentStatus;
@@ -353,6 +359,7 @@ export interface Order {
   cashier: User | string;
   items: OrderItem[];
   returns: ReturnItem[];
+  returnItems?: ReturnItem[];
   orderTotal: number;
   returnTotal: number;
   discount: number;
@@ -364,6 +371,7 @@ export interface Order {
   paymentStatus: PaymentStatus;
   paymentMethod: PaymentMethod | "not_collected";
   chequeBank?: string;
+  bankName?: string;
   chequeNo?: string;
   chequeDate?: string;
   stockReserved: boolean;

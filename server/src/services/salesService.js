@@ -52,15 +52,30 @@ const createSaleFromPayload = async ({
     const providedBatches = Array.isArray(item.usedBatches) && item.usedBatches.length > 0;
 
     if (providedBatches) {
-      const usedBatches = item.usedBatches.map((batch) => ({
-        batchId: batch.batchId,
-        batchNo: batch.batchNo,
-        qty: Number(batch.qty || 0),
-        billingPrice: Number(batch.billingPrice || 0),
-        sellingPrice: Number(batch.sellingPrice || batch.billingPrice || 0),
-        lineTotal: Number(batch.lineTotal || 0),
-        sellingLineTotal: Number(batch.sellingLineTotal || batch.lineTotal || 0)
-      }));
+      const usedBatches = item.usedBatches.map((batch) => {
+        const bQty = Number(batch.qty || 0);
+        const bBilling = Number(batch.billingPrice || 0);
+        const bSelling = Number(batch.sellingPrice || batch.billingPrice || 0);
+        const bLineTotal =
+          batch.lineTotal !== undefined && batch.lineTotal !== null
+            ? Number(batch.lineTotal)
+            : Math.round(bQty * bBilling * 100) / 100;
+        const bSellingLineTotal =
+          batch.sellingLineTotal !== undefined &&
+          batch.sellingLineTotal !== null &&
+          Number(batch.sellingLineTotal) > 0
+            ? Number(batch.sellingLineTotal)
+            : Math.round(bQty * bSelling * 100) / 100;
+        return {
+          batchId: batch.batchId,
+          batchNo: batch.batchNo,
+          qty: bQty,
+          billingPrice: bBilling,
+          sellingPrice: bSelling,
+          lineTotal: bLineTotal,
+          sellingLineTotal: bSellingLineTotal
+        };
+      });
 
       const allocatedQty = usedBatches.reduce((sum, batch) => sum + batch.qty, 0);
       if (allocatedQty < qtyNeeded) {
@@ -312,30 +327,46 @@ const createSaleFromPayload = async ({
     throw err;
   }
 
-  const sale = await Sale.create({
-    invoiceNo: `INV-${Date.now()}`,
-    orderId,
-    customer,
-    cashier: cashierId,
-    tripId,
-    items: normalizedItems,
-    returns: normalizedReturns,
-    orderTotal,
-    returnTotal,
-    subtotal: orderTotal,
-    discount: finalDiscount,
-    discountPercent: finalDiscountPercent,
-    netTotal,
-    paidAmount,
-    dueAmount,
-    balance,
-    paymentMethod,
-    chequeBank: paymentMethod === "cheque" ? chequeBank : undefined,
-    chequeNo: paymentMethod === "cheque" ? chequeNo : undefined,
-    chequeDate: paymentMethod === "cheque" && chequeDate ? new Date(chequeDate) : undefined,
-    paymentStatus,
-    saleType
-  });
+  let sale;
+  try {
+    sale = await Sale.create({
+      invoiceNo: `INV-${Date.now()}-${Math.floor(Math.random() * 1000).toString().padStart(3, "0")}`,
+      orderId,
+      customer,
+      cashier: cashierId,
+      tripId,
+      items: normalizedItems,
+      returns: normalizedReturns,
+      orderTotal,
+      returnTotal,
+      subtotal: orderTotal,
+      discount: finalDiscount,
+      discountPercent: finalDiscountPercent,
+      netTotal,
+      paidAmount,
+      dueAmount,
+      balance,
+      paymentMethod,
+      chequeBank: paymentMethod === "cheque" ? chequeBank : undefined,
+      chequeNo: paymentMethod === "cheque" ? chequeNo : undefined,
+      chequeDate: paymentMethod === "cheque" && chequeDate ? new Date(chequeDate) : undefined,
+      paymentStatus,
+      saleType
+    });
+  } catch (createErr) {
+    // Roll back stock deductions if Sale.create fails
+    for (const ded of appliedBatchDeductions) {
+      try {
+        await StockBatch.findByIdAndUpdate(ded.batchId, { $inc: { remainingQty: ded.takeQty } });
+      } catch {}
+    }
+    for (const ded of appliedProductDeductions) {
+      try {
+        await Product.findByIdAndUpdate(ded.productId, { $inc: { totalStock: ded.qty } });
+      } catch {}
+    }
+    throw createErr;
+  }
 
   if (normalizedReturns.length > 0) {
     let resolvedOrderNo = null;

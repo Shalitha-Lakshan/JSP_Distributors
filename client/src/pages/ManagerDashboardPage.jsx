@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { getLocalDateString, getLocalMonthString } from "../utils/date";
 import {
   ResponsiveContainer,
   AreaChart,
@@ -79,8 +80,8 @@ const ManagerDashboardPage = () => {
   
   // Interactive operational timeframe states
   const [period, setPeriod] = useState("daily"); // daily, mtd, monthly
-  const [selectedDate, setSelectedDate] = useState(new Date().toISOString().slice(0, 10)); // YYYY-MM-DD
-  const [selectedMonth, setSelectedMonth] = useState(new Date().toISOString().slice(0, 7)); // YYYY-MM
+  const [selectedDate, setSelectedDate] = useState(() => getLocalDateString()); // YYYY-MM-DD
+  const [selectedMonth, setSelectedMonth] = useState(() => getLocalMonthString()); // YYYY-MM
 
   const [activeTab, setActiveTab] = useState("sales"); // sales, payments, returns
   const [activeChartTab, setActiveChartTab] = useState("revenue"); // revenue, payments, leaderboard
@@ -209,7 +210,7 @@ const ManagerDashboardPage = () => {
       {/* ── COMMAND HEADER & INTERACTIVE TIME-FRAME SELECTOR ───────────────── */}
       <div className="flex flex-col gap-6 rounded-3xl bg-white/90 p-6 shadow-sm border border-slatewash/40 md:flex-row md:items-center md:justify-between backdrop-blur-md">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-clay">TRIP-SESSION COMMMAND UNIT</span>
+          <span className="text-[10px] font-bold uppercase tracking-widest text-clay">TRIP-SESSION COMMAND UNIT</span>
           <h1 className="text-3xl font-extrabold text-ink tracking-tight mt-0.5">FMCG Distribution Hub</h1>
           <p className="text-sm text-ink/60 mt-1">
             Reconciling vehicle dispatch routes, liquid field cash recovery, and expiring asset risks.
@@ -303,7 +304,7 @@ const ManagerDashboardPage = () => {
             {Icons.cash}
           </div>
           <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider block">Total Cash Collected</span>
-          <span className="text-xl font-black text-emerald-800 block mt-3 leading-none">
+          <span className="text-xl font-black text-emerald-800 dark:text-emerald-300 block mt-3 leading-none">
             {formatCurrency(tripMetrics.cash)}
           </span>
           <p className="text-xs text-slate-600 dark:text-slate-300 mt-3.5 leading-snug font-medium">
@@ -475,8 +476,8 @@ const ManagerDashboardPage = () => {
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#0f172a" }} />
-                  <YAxis tick={{ fontSize: 11, fill: "#0f172a" }} />
+                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#64748b" }} />
+                  <YAxis tick={{ fontSize: 11, fill: "#64748b" }} />
                   <Tooltip formatter={(value) => formatCurrency(value)} contentStyle={{ borderRadius: "12px", border: "1px solid #e2e8f0" }} />
                   <Area type="monotone" dataKey="value" stroke="#f97316" strokeWidth={2.5} fillOpacity={1} fill="url(#colorValue)" />
                 </AreaChart>

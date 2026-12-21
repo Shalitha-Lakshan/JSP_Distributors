@@ -48,6 +48,7 @@ import { formatLKR } from "../../src/utils/formatters";
 import { generateIdempotencyKey } from "../../src/utils/idempotency";
 import { BorderRadius, Colors, Spacing, Typography } from "../../src/theme/colors";
 import { assertOnline } from "../../src/utils/networkGuard";
+import { getLocalDateString } from "../../src/utils/date";
 
 export default function CollectPaymentScreen() {
   const router = useRouter();
@@ -105,7 +106,7 @@ export default function CollectPaymentScreen() {
   // Cheque Fields
   const [chequeNo, setChequeNo] = useState("");
   const [bankName, setBankName] = useState("");
-  const [chequeDate, setChequeDate] = useState(new Date().toISOString().split("T")[0]);
+  const [chequeDate, setChequeDate] = useState(getLocalDateString());
 
   // Errors State
   const [amountError, setAmountError] = useState<string | null>(null);
