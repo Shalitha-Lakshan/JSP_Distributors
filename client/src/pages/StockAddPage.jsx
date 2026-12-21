@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import api from "../api/client";
+import { getLocalDateString } from "../utils/date";
 
 const StockAddPage = () => {
   const [searchParams] = useSearchParams();
@@ -11,7 +12,7 @@ const StockAddPage = () => {
   const [categoryFilter, setCategoryFilter] = useState("");
   const [sizeFilter, setSizeFilter] = useState("");
 
-  const getTodayDateString = () => new Date().toISOString().split("T")[0];
+  const getTodayDateString = () => getLocalDateString();
 
   const [form, setForm] = useState({
     productId: "",

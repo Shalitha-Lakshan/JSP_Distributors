@@ -152,7 +152,12 @@ const StockBatchesPage = () => {
       {/* Header Panel */}
       <div className="rounded-2xl bg-white/80 p-6 shadow border-l-4 border-ink flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-ink">Stock Batches & FIFO Logs</h1>
+          <h1 className="text-2xl font-bold text-ink">
+            Stock Batches &amp; FIFO Logs{" "}
+            <span className="text-sm font-medium text-slate-600 dark:text-slate-300">
+              (තොග කාණ්ඩ සහ කල් ඉකුත්වීමේ වාර්තා)
+            </span>
+          </h1>
           <p className="text-sm text-ink/60 mt-0.5">
             Review detailed inventory batches, trace received dates, track expiry timelines, and monitor FIFO queues.
           </p>

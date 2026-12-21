@@ -2,9 +2,16 @@ import { useEffect, useState } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import api from "../api/client";
 
+const getDefaultRouteForRole = (role) => {
+  if (role === "admin") return "/dashboard/admin";
+  if (role === "manager") return "/dashboard/manager";
+  return "/trips";
+};
+
 const ProtectedRoute = ({ children, allowedRoles }) => {
   const location = useLocation();
   const [state, setState] = useState({ status: "loading" });
+  const rolesKey = Array.isArray(allowedRoles) ? allowedRoles.join(",") : "";
 
   useEffect(() => {
     const verify = async () => {
@@ -20,8 +27,13 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
         });
 
         const role = data?.user?.role || localStorage.getItem("role");
-        if (allowedRoles && !allowedRoles.includes(role)) {
-          setState({ status: "forbidden", message: "You do not have access to this page." });
+        const allowedList = rolesKey ? rolesKey.split(",") : null;
+        if (allowedList && !allowedList.includes(role)) {
+          setState({
+            status: "forbidden",
+            role,
+            message: "You do not have access to this page."
+          });
           return;
         }
 
@@ -38,7 +50,7 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
     };
 
     verify();
-  }, [allowedRoles]);
+  }, [rolesKey]);
 
   if (state.status === "loading") {
     return (
@@ -47,6 +59,16 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
           Checking access...
         </div>
       </div>
+    );
+  }
+
+  if (state.status === "forbidden") {
+    return (
+      <Navigate
+        to={getDefaultRouteForRole(state.role)}
+        replace
+        state={{ from: location, message: state.message }}
+      />
     );
   }
 

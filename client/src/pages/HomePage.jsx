@@ -553,8 +553,8 @@ const HomePage = () => {
               
               <div className="text-center font-mono text-xs">
                 <div className="text-sm font-bold uppercase tracking-wider">JSP Distributors</div>
-                <div>No. 12, Galle Road, Matara</div>
-                <div>Tel: 041-2223344</div>
+                <div>130/B, Padavi - Parackramapura</div>
+                <div>Tel: 0767761382</div>
                 <div className="border-b border-dashed border-slate-300 my-2" />
                 <div className="flex justify-between text-left">
                   <span>Date: {new Date().toLocaleDateString()}</span>

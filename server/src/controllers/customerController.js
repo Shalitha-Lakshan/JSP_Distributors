@@ -119,6 +119,8 @@ const deleteCustomer = async (req, res) => {
   return res.json({ message: "Deleted" });
 };
 
+const round2 = (val) => Math.round(Number(val || 0) * 100) / 100;
+
 const getLedger = async (req, res) => {
   const customer = await Customer.findById(req.params.id);
   if (!customer) {
@@ -127,17 +129,35 @@ const getLedger = async (req, res) => {
 
   const [sales, payments, returns] = await Promise.all([
     Sale.find({ customer: customer._id, status: { $ne: "cancelled" } })
-      .select("invoiceNo netTotal paidAmount dueAmount createdAt paymentStatus")
+      .select("invoiceNo orderTotal discount returnTotal netTotal paidAmount dueAmount returns createdAt paymentStatus")
       .sort({ createdAt: 1 }),
-    Payment.find({ customer: customer._id })
+    Payment.find({ customer: customer._id, status: { $ne: "voided" } })
       .select(
         "paymentNo amount paymentMethod createdAt updatedAt note chequeNo chequeStatus chequeBounceReason chequeStatusUpdatedAt"
       )
       .sort({ createdAt: 1 }),
-    Return.find({ customer: customer._id, collectionStatus: { $ne: "voided" } })
-      .select("invoiceNo returnTotal createdAt status")
+    Return.find({
+      customer: customer._id,
+      collectionStatus: { $nin: ["voided", "proposed"] }
+    })
+      .select("invoiceNo saleId returnSource returnTotal createdAt status")
       .sort({ createdAt: 1 })
   ]);
+
+  // Track return IDs and sales that already deducted returns inside sale.netTotal
+  // so market returns on an invoice are NEVER double-credited in the ledger.
+  const embeddedReturnIds = new Set();
+  const salesWithEmbeddedReturns = new Map();
+  sales.forEach((sale) => {
+    if (Number(sale.returnTotal || 0) > 0) {
+      salesWithEmbeddedReturns.set(sale._id.toString(), sale);
+    }
+    (sale.returns || []).forEach((r) => {
+      if (r.returnId) {
+        embeddedReturnIds.add(r.returnId.toString());
+      }
+    });
+  });
 
   const entries = [];
 
@@ -146,7 +166,7 @@ const getLedger = async (req, res) => {
       date: sale.createdAt,
       ref: sale.invoiceNo,
       description: `Invoice ${sale.invoiceNo}`,
-      debit: sale.netTotal || 0,
+      debit: round2(sale.netTotal || 0),
       credit: 0,
       type: "sale",
       paymentStatus: sale.paymentStatus
@@ -159,7 +179,7 @@ const getLedger = async (req, res) => {
       ref: payment.paymentNo,
       description: `Payment ${payment.paymentNo}`,
       debit: 0,
-      credit: payment.amount || 0,
+      credit: round2(payment.amount || 0),
       type: "payment",
       paymentMethod: payment.paymentMethod,
       chequeStatus: payment.chequeStatus,
@@ -173,7 +193,7 @@ const getLedger = async (req, res) => {
         description: `Cheque Returned (${payment.chequeNo || payment.paymentNo})${
           payment.chequeBounceReason ? ` - ${payment.chequeBounceReason}` : ""
         }`,
-        debit: payment.amount || 0,
+        debit: round2(payment.amount || 0),
         credit: 0,
         type: "cheque_return",
         paymentMethod: payment.paymentMethod,
@@ -183,12 +203,33 @@ const getLedger = async (req, res) => {
   });
 
   returns.forEach((ret) => {
+    // Booking & delivery returns, plus any return explicitly linked inside sale.returns[],
+    // were already subtracted when computing sale.netTotal.
+    if (
+      ret.returnSource === "booking" ||
+      ret.returnSource === "delivery" ||
+      embeddedReturnIds.has(ret._id.toString())
+    ) {
+      return;
+    }
+
+    // Defensive check for legacy direct POS returns created simultaneously with a sale that has returnTotal > 0
+    if (ret.saleId) {
+      const linkedSale = salesWithEmbeddedReturns.get(ret.saleId.toString());
+      if (linkedSale) {
+        const diffMs = Math.abs(new Date(ret.createdAt).getTime() - new Date(linkedSale.createdAt).getTime());
+        if (diffMs < 10000) {
+          return;
+        }
+      }
+    }
+
     entries.push({
       date: ret.createdAt,
       ref: ret.invoiceNo,
       description: `Customer Return (Inv #${ret.invoiceNo})`,
       debit: 0,
-      credit: ret.returnTotal || 0,
+      credit: round2(ret.returnTotal || 0),
       type: "return"
     });
   });
@@ -197,13 +238,13 @@ const getLedger = async (req, res) => {
 
   let runningBalance = 0;
   const ledger = entries.map((entry) => {
-    runningBalance += (entry.debit || 0) - (entry.credit || 0);
+    runningBalance = round2(runningBalance + (entry.debit || 0) - (entry.credit || 0));
     return { ...entry, balance: runningBalance };
   });
 
   const totals = {
-    totalDebit: ledger.reduce((sum, row) => sum + (row.debit || 0), 0),
-    totalCredit: ledger.reduce((sum, row) => sum + (row.credit || 0), 0),
+    totalDebit: round2(ledger.reduce((sum, row) => sum + (row.debit || 0), 0)),
+    totalCredit: round2(ledger.reduce((sum, row) => sum + (row.credit || 0), 0)),
     closingBalance: runningBalance
   };
 
@@ -213,7 +254,9 @@ const getLedger = async (req, res) => {
       name: customer.name,
       phone: customer.phone,
       address: customer.address,
+      route: customer.route,
       customerType: customer.customerType,
+      creditLimit: customer.creditLimit || 0,
       outstandingBalance: customer.outstandingBalance
     },
     ledger,

@@ -328,7 +328,7 @@ export default function DashboardScreen() {
           <Text style={styles.sectionHeading}>Field Operations</Text>
 
           <View style={styles.actionGrid}>
-            {/* New Sale */}
+            {/* Book Van Order (Primary Default) */}
             <TouchableOpacity
               style={[
                 styles.actionCard,
@@ -337,15 +337,15 @@ export default function DashboardScreen() {
               ]}
               onPress={() => {
                 useCartStore.getState().setTransactionMode("order");
-                handleRestrictedAction("/(tabs)/products", "issue sales");
+                handleRestrictedAction("/(tabs)/products", "book van orders");
               }}
               activeOpacity={0.8}
             >
               <View style={[styles.actionIconBox, { backgroundColor: "#e0f2fe" }]}>
                 <ShoppingCart size={22} color="#0284c7" />
               </View>
-              <Text style={styles.actionTitle}>New Sale</Text>
-              <Text style={styles.actionDesc}>Point of Sale billing</Text>
+              <Text style={styles.actionTitle}>Book Van Order</Text>
+              <Text style={styles.actionDesc}>Pre-order reservation</Text>
               {!activeTrip && (
                 <View style={styles.lockBadge}>
                   <Lock size={12} color={Colors.clay} />
@@ -375,7 +375,7 @@ export default function DashboardScreen() {
               )}
             </TouchableOpacity>
 
-            {/* Book Van Order */}
+            {/* Direct POS Sale (Secondary) */}
             <TouchableOpacity
               style={[
                 styles.actionCard,
@@ -383,16 +383,16 @@ export default function DashboardScreen() {
                 !activeTrip && styles.actionCardDisabled
               ]}
               onPress={() => {
-                useCartStore.getState().setTransactionMode("order");
-                handleRestrictedAction("/(tabs)/products", "book orders");
+                useCartStore.getState().setTransactionMode("sale");
+                handleRestrictedAction("/pos/cart?mode=sale", "issue direct sales");
               }}
               activeOpacity={0.8}
             >
               <View style={[styles.actionIconBox, { backgroundColor: "#f3e8ff" }]}>
                 <PlusCircle size={22} color="#9333ea" />
               </View>
-              <Text style={styles.actionTitle}>Book Order</Text>
-              <Text style={styles.actionDesc}>Pre-order reservation</Text>
+              <Text style={styles.actionTitle}>Direct POS Sale</Text>
+              <Text style={styles.actionDesc}>Instant invoice billing</Text>
               {!activeTrip && (
                 <View style={styles.lockBadge}>
                   <Lock size={12} color={Colors.clay} />

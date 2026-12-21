@@ -41,8 +41,9 @@ import { BorderRadius, Colors, Spacing, Typography, useAppTheme } from "../../th
 import { assertOnline } from "../../utils/networkGuard";
 import { validateChequeDetails } from "../../utils/validation";
 import { parseCreditLimitError } from "../../utils/creditLimitError";
+import { getLocalDateString } from "../../utils/date";
 
-const getTodayDateString = () => new Date().toISOString().split("T")[0];
+const getTodayDateString = () => getLocalDateString();
 
 interface OrderDeliveryModalProps {
   visible: boolean;
@@ -187,7 +188,7 @@ export const OrderDeliveryModal: React.FC<OrderDeliveryModalProps> = ({
       const newBase = Math.max(0, orderSubtotal - newRetTotal);
       const newDiscount = Math.round((newBase * (discountPercentNum / 100)) * 100) / 100;
       const newNet = Math.max(0, Math.round((newBase - newDiscount) * 100) / 100);
-      if (paymentMethod === "cash") {
+      if (paymentMethod === "cash" || paymentMethod === "cheque") {
         setPaidAmountStr(String(newNet));
       }
       return updated;
@@ -218,7 +219,7 @@ export const OrderDeliveryModal: React.FC<OrderDeliveryModalProps> = ({
       const newBase = Math.max(0, orderSubtotal - newRetTotal);
       const newDiscount = Math.round((newBase * (discountPercentNum / 100)) * 100) / 100;
       const newNet = Math.max(0, Math.round((newBase - newDiscount) * 100) / 100);
-      if (paymentMethod === "cash") {
+      if (paymentMethod === "cash" || paymentMethod === "cheque") {
         setPaidAmountStr(String(newNet));
       }
       return updated;
@@ -239,7 +240,7 @@ export const OrderDeliveryModal: React.FC<OrderDeliveryModalProps> = ({
     const newDiscount = Math.round((baseTotal * (validPercent / 100)) * 100) / 100;
     const newNet = Math.max(0, Math.round((baseTotal - newDiscount) * 100) / 100);
 
-    if (paymentMethod === "cash") {
+    if (paymentMethod === "cash" || paymentMethod === "cheque") {
       setPaidAmountStr(String(newNet));
     }
   };

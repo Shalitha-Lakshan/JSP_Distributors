@@ -75,6 +75,7 @@ const TripManagementPage = () => {
   const [routeFilter, setRouteFilter] = useState("all");
   const [actualCash, setActualCash] = useState("");
   const [actualCheque, setActualCheque] = useState("");
+  const [auditRemarks, setAuditRemarks] = useState("");
   const [auditNotes, setAuditNotes] = useState("");
   const [endingTrip, setEndingTrip] = useState(false);
   const [forceEndTarget, setForceEndTarget] = useState(null);
@@ -151,6 +152,21 @@ const TripManagementPage = () => {
 
   const handleSubmitAudit = async (e) => {
     e.preventDefault();
+    const expectedCashGross = Number(activeTrip?.expectedCollections?.cash || 0);
+    const totalTripExpenses = (activeTrip?.expenses || []).reduce(
+      (sum, exp) => sum + Number(exp.amount || 0),
+      0
+    );
+    const expectedCashNet = Math.max(0, expectedCashGross - totalTripExpenses);
+    const cashVariance = Number(actualCash || 0) - expectedCashNet;
+
+    if (cashVariance <= -1000 && !auditRemarks.trim()) {
+      setError(
+        "Explanation remarks are required for cash shortages of Rs. 1,000 or more (රු. 1,000 හෝ ඊට වැඩි මුදල් අඩුවීමක් සඳහා හේතුව සඳහන් කරන්න)."
+      );
+      return;
+    }
+
     setSubmitting(true);
     setError("");
     setSuccess("");
@@ -159,12 +175,14 @@ const TripManagementPage = () => {
         actualCollections: {
           cash: Number(actualCash || 0),
           cheque: Number(actualCheque || 0)
-        }
+        },
+        remarks: auditRemarks.trim() || undefined
       };
       await api.post("/api/trips/submit-audit", payload, { headers: authHeader });
       setSuccess("Trip session submitted to manager for audit.");
       setActualCash("");
       setActualCheque("");
+      setAuditRemarks("");
       setEndingTrip(false);
       setActiveTrip(null);
       await loadData();
@@ -429,6 +447,41 @@ const TripManagementPage = () => {
                             />
                           </div>
                         </div>
+                        {(() => {
+                          const expCashGross = Number(activeTrip?.expectedCollections?.cash || 0);
+                          const expTotal = (activeTrip?.expenses || []).reduce(
+                            (sum, exp) => sum + Number(exp.amount || 0),
+                            0
+                          );
+                          const expCashNet = Math.max(0, expCashGross - expTotal);
+                          const variance = Number(actualCash || 0) - expCashNet;
+                          const requiresRemarks = variance <= -1000;
+                          return (
+                            <div>
+                              <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 uppercase">
+                                Remarks / Shortage Explanation (වෙනස සඳහා හේතුව){" "}
+                                {requiresRemarks ? (
+                                  <span className="text-red-600">* Required for shortage ≥ Rs. 1,000</span>
+                                ) : (
+                                  <span className="font-normal text-slate-500">(Optional)</span>
+                                )}
+                              </label>
+                              <textarea
+                                rows={2}
+                                className={`mt-1.5 w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ink/10 transition ${
+                                  requiresRemarks
+                                    ? "border-red-400 bg-red-50/40 focus:border-red-600"
+                                    : "border-slatewash focus:border-ink"
+                                }`}
+                                placeholder="Explain any cash variance, pending shop issue, or closing note..."
+                                value={auditRemarks}
+                                onChange={(e) => setAuditRemarks(e.target.value)}
+                                disabled={submitting}
+                                required={requiresRemarks}
+                              />
+                            </div>
+                          );
+                        })()}
                         <button
                           type="submit"
                           disabled={submitting}

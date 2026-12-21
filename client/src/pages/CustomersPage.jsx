@@ -72,6 +72,7 @@ const CustomersPage = () => {
     routeSelection: "",
     customRoute: "",
     customerType: "retail",
+    creditLimit: "0",
     status: "active"
   });
 
@@ -142,6 +143,7 @@ const CustomersPage = () => {
       routeSelection: "",
       customRoute: "",
       customerType: "retail",
+      creditLimit: "0",
       status: "active"
     });
     setSuccess("");
@@ -165,6 +167,7 @@ const CustomersPage = () => {
       routeSelection,
       customRoute: routeSelection === CUSTOM_ROUTE_VALUE ? existingRoute : "",
       customerType: customer.customerType || "retail",
+      creditLimit: String(customer.creditLimit ?? 0),
       status: customer.status || "active"
     });
     setSuccess("");
@@ -202,6 +205,12 @@ const CustomersPage = () => {
         ? formData.customRoute.trim()
         : formData.routeSelection;
 
+    const parsedCreditLimit = Number(formData.creditLimit || 0);
+    if (isNaN(parsedCreditLimit) || parsedCreditLimit < 0) {
+      setError("Credit limit must be 0 or greater.");
+      return;
+    }
+
     setSaving(true);
     try {
       const payload = {
@@ -210,6 +219,7 @@ const CustomersPage = () => {
         address: formData.address.trim() || undefined,
         route: resolvedRoute || "",
         customerType: formData.customerType,
+        creditLimit: parsedCreditLimit,
         status: formData.status
       };
 
@@ -451,22 +461,34 @@ const CustomersPage = () => {
                   )}
                 </div>
 
-                {/* Outstanding balance section */}
-                <div className={`rounded-xl p-3 flex items-center justify-between border
-                  ${hasDebt
-                    ? "bg-clay/5 border-clay/10 text-clay"
-                    : "bg-slatewash/20 border-slatewash/40 text-ink/60"
-                  }
-                `}>
-                  <div className="flex items-center gap-1.5">
-                    {hasDebt && (
-                      <svg className="w-4 h-4 stroke-[2.5]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                      </svg>
-                    )}
-                    <span className="text-[10px] font-bold uppercase tracking-wider">Outstanding</span>
+                {/* Outstanding balance & Credit Limit section */}
+                <div className="space-y-1.5">
+                  <div className={`rounded-xl p-3 flex items-center justify-between border
+                    ${hasDebt
+                      ? "bg-clay/5 border-clay/10 text-clay"
+                      : "bg-slatewash/20 border-slatewash/40 text-ink/60"
+                    }
+                  `}>
+                    <div className="flex items-center gap-1.5">
+                      {hasDebt && (
+                        <svg className="w-4 h-4 stroke-[2.5]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                        </svg>
+                      )}
+                      <span className="text-[10px] font-bold uppercase tracking-wider">Outstanding</span>
+                    </div>
+                    <span className="text-sm font-bold">{formatCurrency(customer.outstandingBalance || 0)}</span>
                   </div>
-                  <span className="text-sm font-bold">{formatCurrency(customer.outstandingBalance || 0)}</span>
+                  <div className="rounded-xl px-3 py-2 flex items-center justify-between border border-slatewash/40 bg-slatewash/15 text-xs">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-ink/55">
+                      Credit Limit (ණය සීමාව)
+                    </span>
+                    <span className="font-bold text-ink">
+                      {Number(customer.creditLimit || 0) > 0
+                        ? formatCurrency(customer.creditLimit)
+                        : "No Limit"}
+                    </span>
+                  </div>
                 </div>
 
                 {/* Footer Buttons */}
@@ -596,6 +618,26 @@ const CustomersPage = () => {
                     <option value="active">Active</option>
                     <option value="inactive">Inactive</option>
                   </select>
+                </div>
+
+                {/* Credit Limit (Rs.) */}
+                <div>
+                  <label className="block text-xs font-bold text-ink/60 uppercase">
+                    Credit Limit (Rs.) — ණය සීමාව
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="100"
+                    className="mt-1.5 w-full rounded-xl border border-slatewash px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ink/10 focus:border-ink transition bg-white"
+                    name="creditLimit"
+                    value={formData.creditLimit}
+                    onChange={handleFormChange}
+                    placeholder="0 = No limit"
+                  />
+                  <p className="text-[11px] text-ink/55 mt-1">
+                    Enter 0 for no credit limit (සීමාවක් නැතිනම් 0 තබන්න).
+                  </p>
                 </div>
 
                 {/* Outstanding balance (Read-only view on editing) */}

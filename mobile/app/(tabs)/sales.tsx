@@ -254,11 +254,11 @@ export default function SalesScreen() {
               }}
               style={styles.newSaleBtn}
               accessibilityRole="button"
-              accessibilityLabel="New Sale or Order"
+              accessibilityLabel="New Van Order"
             >
               <Plus size={16} color={Colors.textInverse} style={{ marginRight: 4 }} />
               <Text style={styles.newSaleBtnText} numberOfLines={1} maxFontSizeMultiplier={1.15}>
-                {isOfflineMode ? "New Draft" : "New POS"}
+                {isOfflineMode ? "New Draft" : "New Order"}
               </Text>
             </TouchableOpacity>
           </View>

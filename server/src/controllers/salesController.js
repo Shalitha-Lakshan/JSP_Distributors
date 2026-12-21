@@ -214,12 +214,30 @@ const listSales = async (req, res) => {
     }
   }
 
-  const sales = await Sale.find(filter)
+  // Optional Sri Lanka (+05:30) date-window filter
+  if (req.query.from || req.query.to) {
+    const { getSriLankaRangeBounds } = require("../utils/sriLankaDate");
+    const { start, end } = getSriLankaRangeBounds(req.query.from, req.query.to);
+    filter.createdAt = {};
+    if (start) filter.createdAt.$gte = start;
+    if (end) filter.createdAt.$lte = end;
+  }
+
+  let query = Sale.find(filter)
     .populate("customer", "name phone address customerType")
     .populate("cashier", "name")
     .populate("tripId", "route")
     .populate("orderId", "orderNo")
     .sort({ createdAt: -1 });
+
+  // Optional pagination (fully backward-compatible when omitted)
+  const limitNum = req.query.limit !== undefined ? Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 500) : null;
+  const pageNum = req.query.page !== undefined ? Math.max(parseInt(req.query.page, 10) || 1, 1) : 1;
+  if (limitNum) {
+    query = query.skip((pageNum - 1) * limitNum).limit(limitNum);
+  }
+
+  const sales = await query;
   return res.json(sales);
 };
 
@@ -232,6 +250,13 @@ const getSale = async (req, res) => {
   if (!sale) {
     return res.status(404).json({ message: "Sale not found" });
   }
+  if (
+    req.user?.role === "rep" &&
+    sale.cashier &&
+    String(sale.cashier._id || sale.cashier) !== String(req.user._id)
+  ) {
+    return res.status(403).json({ message: "Forbidden: You can only view your own sales." });
+  }
   return res.json(sale);
 };
 
@@ -243,6 +268,13 @@ const getSaleByInvoice = async (req, res) => {
     .populate("orderId", "orderNo");
   if (!sale) {
     return res.status(404).json({ message: "Sale not found" });
+  }
+  if (
+    req.user?.role === "rep" &&
+    sale.cashier &&
+    String(sale.cashier._id || sale.cashier) !== String(req.user._id)
+  ) {
+    return res.status(403).json({ message: "Forbidden: You can only view your own invoices." });
   }
   return res.json(sale);
 };
@@ -348,6 +380,101 @@ const cancelSale = async (req, res) => {
           },
           opts
         );
+      }
+
+      // Void/reverse linked Payment records and adjust active trip expected collections
+      const linkedPaymentsQuery = Payment.find({
+        status: { $ne: "voided" },
+        $or: [
+          { "allocations.invoice": sale._id },
+          { "allocations.invoiceNo": sale.invoiceNo }
+        ]
+      });
+      const linkedPayments = session
+        ? await linkedPaymentsQuery.session(session)
+        : await linkedPaymentsQuery;
+
+      const tripCollectionAdjustments = new Map(); // tripId -> { cash: number, cheque: number }
+      const recordTripDecrement = (tripIdVal, methodVal, amtVal) => {
+        if (!tripIdVal || amtVal <= 0) return;
+        const m = String(methodVal || "").toLowerCase();
+        if (m !== "cash" && m !== "cheque") return;
+        const key = tripIdVal.toString();
+        const cur = tripCollectionAdjustments.get(key) || { cash: 0, cheque: 0 };
+        cur[m] = round2(cur[m] + amtVal);
+        tripCollectionAdjustments.set(key, cur);
+      };
+
+      for (const pay of linkedPayments) {
+        const matchingAllocAmt = round2(
+          (pay.allocations || [])
+            .filter(
+              (a) =>
+                (a.invoice && a.invoice.toString() === sale._id.toString()) ||
+                a.invoiceNo === sale.invoiceNo
+            )
+            .reduce((sum, a) => sum + Number(a.allocatedAmount || 0), 0)
+        );
+        const remainingAllocs = (pay.allocations || []).filter(
+          (a) =>
+            !(
+              (a.invoice && a.invoice.toString() === sale._id.toString()) ||
+              a.invoiceNo === sale.invoiceNo
+            )
+        );
+
+        const isAlreadyReturnedCheque =
+          pay.paymentMethod === "cheque" && pay.chequeStatus === "returned";
+
+        if (remainingAllocs.length === 0 || round2((pay.amount || 0) - matchingAllocAmt) <= 0) {
+          const voidAmt = round2(pay.amount || 0);
+          pay.status = "voided";
+          pay.voidedAt = now;
+          pay.voidedBy = req.user?._id;
+          pay.voidReason = `Sale ${sale.invoiceNo} cancelled: ${reason}`;
+          await pay.save(opts);
+
+          if (!isAlreadyReturnedCheque) {
+            recordTripDecrement(pay.tripId, pay.paymentMethod, voidAmt);
+          }
+        } else {
+          // Multi-invoice payment: detach only this cancelled invoice's allocation
+          pay.allocations = remainingAllocs;
+          pay.amount = Math.max(0, round2((pay.amount || 0) - matchingAllocAmt));
+          await pay.save(opts);
+
+          if (!isAlreadyReturnedCheque) {
+            recordTripDecrement(pay.tripId, pay.paymentMethod, matchingAllocAmt);
+          }
+        }
+      }
+
+      // Walk-in sales without a customer don't create a Payment doc, but still added to activeTrip.expectedCollections
+      if (!sale.customer && sale.tripId && linkedPayments.length === 0) {
+        const netCollected = round2(Math.max(0, Number(sale.paidAmount || 0) - Number(sale.balance || 0)));
+        if (netCollected > 0) {
+          recordTripDecrement(sale.tripId, sale.paymentMethod, netCollected);
+        }
+      }
+
+      for (const [tripIdStr, dec] of tripCollectionAdjustments.entries()) {
+        const tripQuery = TripSession.findById(tripIdStr);
+        const tripDoc = session ? await tripQuery.session(session) : await tripQuery;
+        if (tripDoc && tripDoc.status === "active") {
+          if (dec.cash > 0) {
+            tripDoc.expectedCollections.cash = Math.max(
+              0,
+              round2((tripDoc.expectedCollections?.cash || 0) - dec.cash)
+            );
+          }
+          if (dec.cheque > 0) {
+            tripDoc.expectedCollections.cheque = Math.max(
+              0,
+              round2((tripDoc.expectedCollections?.cheque || 0) - dec.cheque)
+            );
+          }
+          await tripDoc.save(opts);
+        }
       }
 
       // Void any uninspected/undispatched linked returns so they cannot be inspected later
@@ -481,16 +608,44 @@ const tabletCleanup = async (req, res) => {
     const cutoff = new Date();
     cutoff.setDate(cutoff.getDate() - 30);  // older than 30 days
 
+    // Exclude any paid sales that still have a pending cheque payment so a future bounce can re-open them
+    const pendingChequePayments = await Payment.find({
+      paymentMethod: "cheque",
+      status: { $ne: "voided" },
+      $or: [
+        { chequeStatus: "pending" },
+        { chequeStatus: { $exists: false } },
+        { chequeStatus: null }
+      ]
+    }).select("allocations");
+
+    const pendingChequeSaleIds = [];
+    const pendingChequeInvoiceNos = [];
+    pendingChequePayments.forEach((p) => {
+      (p.allocations || []).forEach((a) => {
+        if (a.invoice) pendingChequeSaleIds.push(a.invoice);
+        if (a.invoiceNo) pendingChequeInvoiceNos.push(a.invoiceNo);
+      });
+    });
+
+    const cleanupMatch = {
+      paymentStatus: "paid",
+      status: { $ne: "cancelled" },
+      createdAt: { $lt: cutoff }
+    };
+    if (pendingChequeSaleIds.length > 0) {
+      cleanupMatch._id = { $nin: pendingChequeSaleIds };
+    }
+    if (pendingChequeInvoiceNos.length > 0) {
+      cleanupMatch.invoiceNo = { $nin: pendingChequeInvoiceNos };
+    }
+
     // ── Step A: Aggregate ─────────────────────────────────────────────────
     // Group paid sales by YYYY-MM and sum revenue + profit.
     // Profit = sum of (sellingLineTotal - lineTotal) across all batch records.
     const monthlyAgg = await Sale.aggregate([
       {
-        $match: {
-          paymentStatus: "paid",
-          status: { $ne: "cancelled" },
-          createdAt: { $lt: cutoff }
-        }
+        $match: cleanupMatch
       },
       {
         $project: {
@@ -564,12 +719,8 @@ const tabletCleanup = async (req, res) => {
 
     await MonthlySalesSnapshot.bulkWrite(upsertOps);
 
-    // ── Step C: Delete only those exact paid invoices ─────────────────────
-    const { deletedCount } = await Sale.deleteMany({
-      paymentStatus: "paid",
-      status: { $ne: "cancelled" },
-      createdAt: { $lt: cutoff }
-    });
+    // ── Step C: Delete only those exact paid invoices (excluding pending-cheque invoices) ──
+    const { deletedCount } = await Sale.deleteMany(cleanupMatch);
 
     return res.json({
       message: `Cleanup complete. ${deletedCount} paid invoice(s) archived and removed.`,

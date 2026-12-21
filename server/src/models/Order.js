@@ -18,7 +18,8 @@ const orderItemSchema = new mongoose.Schema(
           qty: { type: Number, required: true, min: 0 },
           billingPrice: { type: Number, required: true, min: 0 },
           sellingPrice: { type: Number, min: 0 },
-          lineTotal: { type: Number, required: true, min: 0 }
+          lineTotal: { type: Number, required: true, min: 0 },
+          sellingLineTotal: { type: Number, min: 0 }
         }
       ],
       default: []
@@ -74,6 +75,7 @@ const orderSchema = new mongoose.Schema(
       enum: ["pending_delivery", "delivered", "cancelled"],
       default: "pending_delivery"
     },
+    deliveryInProgress: { type: Boolean, default: false },
     paymentStatus: {
       type: String,
       enum: ["not_collected", "paid", "partial", "credit"],
@@ -103,5 +105,9 @@ const orderSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+orderSchema.index({ tripId: 1, orderStatus: 1, createdAt: -1 });
+orderSchema.index({ orderStatus: 1, createdAt: -1 });
+orderSchema.index({ customer: 1, createdAt: -1 });
 
 module.exports = mongoose.model("Order", orderSchema);

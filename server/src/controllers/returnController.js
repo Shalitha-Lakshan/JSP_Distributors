@@ -5,6 +5,11 @@ const StockBatch = require("../models/StockBatch");
 const Sale = require("../models/Sale");
 const Customer = require("../models/Customer");
 const TripSession = require("../models/TripSession");
+const {
+  getSriLankaDayBounds,
+  getSriLankaMonthBounds,
+  getSriLankaRangeBounds
+} = require("../utils/sriLankaDate");
 
 /**
  * Fetch all customer returns that have NOT been dispatched yet, flattened as pending items.
@@ -735,12 +740,13 @@ exports.getCustomerReturns = async (req, res) => {
       }
     }
 
+    const { escapeRegex } = require("../utils/regex");
     const filter = {
       collectionStatus: { $ne: "voided" }
     };
     if (customerId) filter.customer = customerId;
-    if (invoiceNo) filter.invoiceNo = new RegExp(invoiceNo, "i");
-    if (orderNo) filter.orderNo = new RegExp(orderNo, "i");
+    if (invoiceNo) filter.invoiceNo = new RegExp(escapeRegex(invoiceNo), "i");
+    if (orderNo) filter.orderNo = new RegExp(escapeRegex(orderNo), "i");
     if (status) filter.status = status;
     if (condition && condition !== "all") filter["items.condition"] = condition;
     if (handoverStatus && handoverStatus !== "all") filter.handoverStatus = handoverStatus;
@@ -776,17 +782,14 @@ exports.getCustomerReturns = async (req, res) => {
     }
 
     if (startDate || endDate) {
+      const { start, end } = getSriLankaRangeBounds(startDate, endDate);
       filter.createdAt = {};
-      if (startDate) filter.createdAt.$gte = new Date(startDate);
-      if (endDate) {
-        const end = new Date(endDate);
-        end.setHours(23, 59, 59, 999);
-        filter.createdAt.$lte = end;
-      }
+      if (start) filter.createdAt.$gte = start;
+      if (end) filter.createdAt.$lte = end;
     }
 
     if (search) {
-      const regex = new RegExp(search, "i");
+      const regex = new RegExp(escapeRegex(search), "i");
       baseConditions.push({
         $or: [
           { invoiceNo: regex },
@@ -1136,25 +1139,16 @@ exports.getReturnsSummary = async (req, res) => {
           });
         }
       } else if (period === "today") {
-        const startOfDay = new Date();
-        startOfDay.setHours(0, 0, 0, 0);
-        const endOfDay = new Date();
-        endOfDay.setHours(23, 59, 59, 999);
-        filter.createdAt = { $gte: startOfDay, $lte: endOfDay };
+        const { start, end } = getSriLankaDayBounds();
+        filter.createdAt = { $gte: start, $lte: end };
       } else if (period === "month" || month) {
-        const targetMonth = month || new Date().toISOString().slice(0, 7); // e.g. "2026-11"
-        const [year, m] = targetMonth.split("-").map(Number);
-        const startOfMonth = new Date(year, m - 1, 1, 0, 0, 0, 0);
-        const endOfMonth = new Date(year, m, 0, 23, 59, 59, 999);
-        filter.createdAt = { $gte: startOfMonth, $lte: endOfMonth };
+        const { start, end } = getSriLankaMonthBounds(month);
+        filter.createdAt = { $gte: start, $lte: end };
       } else if (startDate || endDate) {
+        const { start, end } = getSriLankaRangeBounds(startDate, endDate);
         filter.createdAt = {};
-        if (startDate) filter.createdAt.$gte = new Date(startDate);
-        if (endDate) {
-          const end = new Date(endDate);
-          end.setHours(23, 59, 59, 999);
-          filter.createdAt.$lte = end;
-        }
+        if (start) filter.createdAt.$gte = start;
+        if (end) filter.createdAt.$lte = end;
       }
     }
 
@@ -1203,10 +1197,7 @@ exports.getReturnsSummary = async (req, res) => {
  */
 exports.getMonthlySupplierSummary = async (req, res) => {
   try {
-    const targetMonth = req.query.month || new Date().toISOString().slice(0, 7);
-    const [year, m] = targetMonth.split("-").map(Number);
-    const startOfMonth = new Date(year, m - 1, 1, 0, 0, 0, 0);
-    const endOfMonth = new Date(year, m, 0, 23, 59, 59, 999);
+    const { start: startOfMonth, end: endOfMonth, monthStr: targetMonth } = getSriLankaMonthBounds(req.query.month);
 
     // 1. Fetch all non-voided returns created in this month
     const monthlyReturns = await Return.find({

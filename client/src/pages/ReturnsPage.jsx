@@ -1314,7 +1314,7 @@ const ReturnsPage = () => {
       {/* PRINTABLE A4 COMPANY RETURN STATEMENT MODAL + WHATSAPP / EMAIL SHARE */}
       {showInvoiceModal && activeInvoice && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm print:absolute print:inset-0 print:bg-white print:p-0 print:backdrop-blur-none overflow-y-auto">
-          <div className="w-full max-w-3xl rounded-2xl bg-white p-6 shadow-2xl print:shadow-none print:max-w-none print:rounded-none printable-invoice text-ink">
+          <div className="w-full max-w-3xl rounded-2xl bg-white p-6 shadow-2xl print:shadow-none print:max-w-none print:rounded-none printable-invoice print-document-sheet text-slate-900">
             {/* Action Bar (Hidden on Print) */}
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slatewash pb-3 print:hidden">
               <div>
@@ -1360,14 +1360,14 @@ const ReturnsPage = () => {
                 <div className="flex items-center gap-4">
                   <img src="/logo.png" alt="JSP logo" className="h-16 w-16 object-contain" />
                   <div>
-                    <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-ink">
+                    <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900">
                       JSP DISTRIBUTORS
                     </h1>
-                    <p className="text-xs text-ink/60 mt-0.5">
-                      Daily Operations &amp; Warehouse Return Claims
+                    <p className="text-xs font-semibold text-slate-700 mt-0.5">
+                      130/B, Padavi - Parackramapura
                     </p>
-                    <p className="text-xs text-ink/60">
-                      Phone: 0767761382 | Email: dilshanrajitha201@gmail.com
+                    <p className="text-xs text-slate-600">
+                      Daily Operations &amp; Warehouse Return Claims • Tel: 0767761382 | Email: dilshanrajitha201@gmail.com
                     </p>
                   </div>
                 </div>
@@ -1417,8 +1417,9 @@ const ReturnsPage = () => {
                   <div className="font-bold text-ink/50 uppercase tracking-wide text-xs">
                     Origin Warehouse:
                   </div>
-                  <div className="font-bold text-ink mt-1.5 text-base">JSP Central Warehouse</div>
-                  <div className="text-ink/70 mt-1">
+                  <div className="font-bold text-slate-900 mt-1.5 text-base">JSP Central Warehouse</div>
+                  <div className="text-slate-700 mt-0.5">130/B, Padavi - Parackramapura</div>
+                  <div className="text-slate-700 mt-1">
                     Prepared by: {activeInvoice.dispatchedBy?.name || "Warehouse Manager"}
                   </div>
                   {activeInvoice.transportRef && (

@@ -1,43 +1,60 @@
 import React, { useEffect } from "react";
 import { View, StyleSheet } from "react-native";
 import { StatusBar } from "expo-status-bar";
-import { Stack } from "expo-router";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Stack, useRouter, useSegments } from "expo-router";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { useAuthStore } from "../src/store/authStore";
+import { registerSessionCleanup, useAuthStore } from "../src/store/authStore";
+import { useTripStore } from "../src/store/tripStore";
+import { useCartStore } from "../src/store/cartStore";
+import { queryClient } from "../src/services/queryClient";
 import { Colors, ThemeProvider, useAppTheme } from "../src/theme/colors";
 import { NetworkStatusBanner } from "../src/components/common/NetworkStatusBanner";
 import { networkService } from "../src/services/networkService";
 
-// Create TanStack Query client with safe defaults (no retries on mutations, 5-minute cache)
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 5 * 60 * 1000,
-      retry: 1,
-      refetchOnWindowFocus: false
-    },
-    mutations: {
-      retry: false // Avoid automatic retries on transactional mutations
-    }
-  }
-});
-
 function ThemedAppContent() {
   const { theme, isDark } = useAppTheme();
+  const router = useRouter();
+  const segments = useSegments();
   const restoreSession = useAuthStore((state) => state.restoreSession);
+  const token = useAuthStore((state) => state.token);
+  const isInitializing = useAuthStore((state) => state.isInitializing);
 
   useEffect(() => {
     restoreSession();
   }, [restoreSession]);
 
-  // Hook into network reconnection to refresh queries safely
+  // Register in-memory store resets (tripStore & cartStore) for logout and 401 token expiry
+  useEffect(() => {
+    const unregister = registerSessionCleanup(() => {
+      useTripStore.getState().resetTrip();
+      useCartStore.getState().clearCart();
+    });
+    return unregister;
+  }, []);
+
+  // Reactive auth guard: redirect to Login immediately whenever token becomes null (e.g. 401 expiry or logout)
+  useEffect(() => {
+    if (isInitializing) return;
+    const firstSegment = segments[0];
+    const inAuthGroup = firstSegment === "(auth)";
+    const isRootBoot = !firstSegment;
+    if (!token && !inAuthGroup && !isRootBoot) {
+      router.replace("/(auth)/login");
+    }
+  }, [token, isInitializing, segments, router]);
+
+  // Hook into network reconnection to refresh active shift queries safely
   useEffect(() => {
     const unsubscribe = networkService.onReconnect(() => {
       queryClient.invalidateQueries({ queryKey: ["products"] });
       queryClient.invalidateQueries({ queryKey: ["customers"] });
-      queryClient.invalidateQueries({ queryKey: ["sales"] });
-      queryClient.invalidateQueries({ queryKey: ["trip"] });
+      queryClient.invalidateQueries({ queryKey: ["sales-history"] });
+      queryClient.invalidateQueries({ queryKey: ["orders"] });
+      queryClient.invalidateQueries({ queryKey: ["active-trip"] });
+      queryClient.invalidateQueries({ queryKey: ["daily-closing"] });
+      queryClient.invalidateQueries({ queryKey: ["active-trip-returns"] });
+      queryClient.invalidateQueries({ queryKey: ["payments"] });
     });
 
     return unsubscribe;

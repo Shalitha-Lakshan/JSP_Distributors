@@ -133,7 +133,10 @@ const receivePayment = async (req, res) => {
       paymentData.chequeNo = chequeNo.trim();
       paymentData.bankName = bankName.trim();
       paymentData.chequeDate = chequeDate ? new Date(chequeDate) : new Date();
-      paymentData.chequeStatus = chequeStatus || "pending";
+      const canSetClearedAtEntry =
+        req.user?.role === "admin" || req.user?.role === "manager";
+      paymentData.chequeStatus =
+        canSetClearedAtEntry && chequeStatus === "cleared" ? "cleared" : "pending";
     }
 
     // 8. Apply Invoice Allocations to Sales and Orders
@@ -242,10 +245,35 @@ const updateChequeStatus = async (req, res) => {
       return res.status(404).json({ message: "Payment not found" });
     }
 
+    if (payment.status === "voided") {
+      return res.status(400).json({
+        message: "Cannot update cheque status because this payment was voided (linked sale cancelled)."
+      });
+    }
+
     if (payment.paymentMethod !== "cheque") {
       return res.status(400).json({
         message: "Cheque status can only be updated for cheque payments."
       });
+    }
+
+    // Block cheque status updates if all allocated invoices have already been cancelled
+    const precheckAllocs = payment.allocations || [];
+    if (precheckAllocs.length > 0) {
+      const resolvedSales = [];
+      for (const alloc of precheckAllocs) {
+        const s = alloc.invoice
+          ? await Sale.findById(alloc.invoice).select("status invoiceNo")
+          : alloc.invoiceNo
+          ? await Sale.findOne({ invoiceNo: alloc.invoiceNo }).select("status invoiceNo")
+          : null;
+        if (s) resolvedSales.push(s);
+      }
+      if (resolvedSales.length > 0 && resolvedSales.every((s) => s.status === "cancelled")) {
+        return res.status(400).json({
+          message: "Cannot update cheque status because all linked sales have been cancelled."
+        });
+      }
     }
 
     const currentStatus = payment.chequeStatus || "pending";
@@ -282,6 +310,7 @@ const updateChequeStatus = async (req, res) => {
       {
         _id: payment._id,
         paymentMethod: "cheque",
+        status: { $ne: "voided" },
         $or: [
           { chequeStatus: "pending" },
           { chequeStatus: { $exists: false } },
@@ -294,6 +323,11 @@ const updateChequeStatus = async (req, res) => {
 
     if (!lockedPayment) {
       const latest = await Payment.findById(payment._id);
+      if (latest?.status === "voided") {
+        return res.status(400).json({
+          message: "Cannot update cheque status because this payment was voided."
+        });
+      }
       if (latest?.chequeStatus === "returned") {
         return res.status(400).json({
           message: "This cheque has already been marked as returned (bounced) and cannot be modified further."
@@ -304,18 +338,44 @@ const updateChequeStatus = async (req, res) => {
       });
     }
 
-    // If bounced/returned, reverse customer balance and re-open allocated invoices
+    // If bounced/returned, reverse customer balance, re-open allocated invoices, and adjust active trip expected cheque
     if (targetStatus === "returned") {
+      let customerIncApplied = 0;
+      const mutatedSales = [];
+      const mutatedOrders = [];
+      let tripChequeRollback = null;
+
       try {
         const paymentAmount = round2(lockedPayment.amount || 0);
+        const allocs = lockedPayment.allocations || [];
 
-        if (lockedPayment.customer && paymentAmount > 0) {
-          await Customer.findByIdAndUpdate(lockedPayment.customer, {
-            $inc: { outstandingBalance: paymentAmount }
-          });
+        // Compute reversal amount excluding any cancelled allocated sales
+        let effectiveBounceAmount = paymentAmount;
+        if (allocs.length > 0) {
+          let cancelledAllocSum = 0;
+          for (const alloc of allocs) {
+            const allocAmt = round2(alloc.allocatedAmount || 0);
+            if (allocAmt <= 0) continue;
+            const sale = alloc.invoice
+              ? await Sale.findById(alloc.invoice)
+              : alloc.invoiceNo
+              ? await Sale.findOne({ invoiceNo: alloc.invoiceNo })
+              : null;
+            if (sale && sale.status === "cancelled") {
+              cancelledAllocSum = round2(cancelledAllocSum + allocAmt);
+            }
+          }
+          effectiveBounceAmount = Math.max(0, round2(paymentAmount - cancelledAllocSum));
         }
 
-        for (const alloc of lockedPayment.allocations || []) {
+        if (lockedPayment.customer && effectiveBounceAmount > 0) {
+          await Customer.findByIdAndUpdate(lockedPayment.customer, {
+            $inc: { outstandingBalance: effectiveBounceAmount }
+          });
+          customerIncApplied = effectiveBounceAmount;
+        }
+
+        for (const alloc of allocs) {
           const allocAmt = round2(alloc.allocatedAmount || 0);
           if (allocAmt <= 0) continue;
 
@@ -328,6 +388,13 @@ const updateChequeStatus = async (req, res) => {
           if (!sale || sale.status === "cancelled") {
             continue;
           }
+
+          const prevSaleState = {
+            _id: sale._id,
+            paidAmount: sale.paidAmount,
+            dueAmount: sale.dueAmount,
+            paymentStatus: sale.paymentStatus
+          };
 
           const nextPaid = Math.max(0, round2((sale.paidAmount || 0) - allocAmt));
           const maxDue = round2(sale.netTotal || 0);
@@ -342,19 +409,78 @@ const updateChequeStatus = async (req, res) => {
           sale.dueAmount = nextDue;
           sale.paymentStatus = nextPaymentStatus;
           await sale.save();
+          mutatedSales.push(prevSaleState);
 
           if (sale.orderId) {
             const linkedOrder = await Order.findById(sale.orderId);
             if (linkedOrder && linkedOrder.orderStatus !== "cancelled") {
+              const prevOrderState = {
+                _id: linkedOrder._id,
+                paidAmount: linkedOrder.paidAmount,
+                dueAmount: linkedOrder.dueAmount,
+                paymentStatus: linkedOrder.paymentStatus
+              };
               linkedOrder.paidAmount = nextPaid;
               linkedOrder.dueAmount = nextDue;
               linkedOrder.paymentStatus = nextPaymentStatus;
               await linkedOrder.save();
+              mutatedOrders.push(prevOrderState);
             }
           }
         }
+
+        // Adjust active trip expected cheque collections if this cheque bounced during an active trip
+        if (lockedPayment.tripId && paymentAmount > 0) {
+          const TripSession = require("../models/TripSession");
+          const tripDoc = await TripSession.findById(lockedPayment.tripId);
+          if (tripDoc && tripDoc.status === "active") {
+            const prevCheque = Number(tripDoc.expectedCollections?.cheque || 0);
+            tripDoc.expectedCollections.cheque = Math.max(0, round2(prevCheque - paymentAmount));
+            await tripDoc.save();
+            tripChequeRollback = { tripId: tripDoc._id, prevCheque };
+          }
+        }
       } catch (reversalErr) {
-        // Roll back cheque status if reversal throws
+        // Full rollback of all partial side effects if reversal throws
+        for (const prevOrder of mutatedOrders) {
+          try {
+            await Order.findByIdAndUpdate(prevOrder._id, {
+              $set: {
+                paidAmount: prevOrder.paidAmount,
+                dueAmount: prevOrder.dueAmount,
+                paymentStatus: prevOrder.paymentStatus
+              }
+            });
+          } catch {}
+        }
+        for (const prevSale of mutatedSales) {
+          try {
+            await Sale.findByIdAndUpdate(prevSale._id, {
+              $set: {
+                paidAmount: prevSale.paidAmount,
+                dueAmount: prevSale.dueAmount,
+                paymentStatus: prevSale.paymentStatus
+              }
+            });
+          } catch {}
+        }
+        if (customerIncApplied > 0 && lockedPayment.customer) {
+          try {
+            const cust = await Customer.findById(lockedPayment.customer);
+            if (cust) {
+              cust.outstandingBalance = Math.max(0, round2((cust.outstandingBalance || 0) - customerIncApplied));
+              await cust.save();
+            }
+          } catch {}
+        }
+        if (tripChequeRollback) {
+          try {
+            const TripSession = require("../models/TripSession");
+            await TripSession.findByIdAndUpdate(tripChequeRollback.tripId, {
+              $set: { "expectedCollections.cheque": tripChequeRollback.prevCheque }
+            });
+          } catch {}
+        }
         await Payment.findByIdAndUpdate(payment._id, {
           $set: { chequeStatus: "pending" },
           $unset: {
@@ -380,7 +506,7 @@ const updateChequeStatus = async (req, res) => {
 };
 
 const listPayments = async (req, res) => {
-  const filter = {};
+  const filter = { status: { $ne: "voided" } };
 
   if (req.user?.role === "rep" || req.query.mine === "true") {
     filter.receivedBy = req.user?._id;
@@ -399,20 +525,64 @@ const listPayments = async (req, res) => {
     }
   }
 
-  const payments = await Payment.find(filter)
+  // Optional Sri Lanka (+05:30) date-window filter
+  if (req.query.from || req.query.to) {
+    const { getSriLankaRangeBounds } = require("../utils/sriLankaDate");
+    const { start, end } = getSriLankaRangeBounds(req.query.from, req.query.to);
+    filter.createdAt = {};
+    if (start) filter.createdAt.$gte = start;
+    if (end) filter.createdAt.$lte = end;
+  }
+
+  let query = Payment.find(filter)
     .sort({ createdAt: -1 })
     .populate("customer", "name phone")
     .populate("receivedBy", "name")
     .populate("chequeStatusUpdatedBy", "name");
+
+  // Optional pagination (fully backward-compatible when omitted)
+  const limitNum = req.query.limit !== undefined ? Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 500) : null;
+  const pageNum = req.query.page !== undefined ? Math.max(parseInt(req.query.page, 10) || 1, 1) : 1;
+  if (limitNum) {
+    query = query.skip((pageNum - 1) * limitNum).limit(limitNum);
+  }
+
+  const payments = await query;
   return res.json(payments);
 };
 
 const listPaymentsByCustomer = async (req, res) => {
-  const payments = await Payment.find({ customer: req.params.customerId })
+  const filter = {
+    customer: req.params.customerId,
+    status: { $ne: "voided" }
+  };
+  if (req.user?.role === "rep") {
+    filter.receivedBy = req.user._id;
+  }
+
+  // Optional Sri Lanka (+05:30) date-window filter
+  if (req.query.from || req.query.to) {
+    const { getSriLankaRangeBounds } = require("../utils/sriLankaDate");
+    const { start, end } = getSriLankaRangeBounds(req.query.from, req.query.to);
+    filter.createdAt = {};
+    if (start) filter.createdAt.$gte = start;
+    if (end) filter.createdAt.$lte = end;
+  }
+
+  let query = Payment.find(filter)
     .sort({ createdAt: -1 })
     .populate("customer", "name phone")
     .populate("receivedBy", "name")
     .populate("chequeStatusUpdatedBy", "name");
+
+  // Optional pagination (fully backward-compatible when omitted)
+  const limitNum = req.query.limit !== undefined ? Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 500) : null;
+  const pageNum = req.query.page !== undefined ? Math.max(parseInt(req.query.page, 10) || 1, 1) : 1;
+  if (limitNum) {
+    query = query.skip((pageNum - 1) * limitNum).limit(limitNum);
+  }
+
+  const payments = await query;
   return res.json(payments);
 };
 

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { getLocalDateString, getLocalMonthString } from "../utils/date";
 import {
   ResponsiveContainer,
   AreaChart,
@@ -85,8 +86,8 @@ const AdminDashboardPage = () => {
 
   // Period management states
   const [period, setPeriod] = useState("daily"); // daily, mtd, monthly
-  const [selectedDate, setSelectedDate] = useState(new Date().toISOString().slice(0, 10)); // YYYY-MM-DD
-  const [selectedMonth, setSelectedMonth] = useState(new Date().toISOString().slice(0, 7)); // YYYY-MM
+  const [selectedDate, setSelectedDate] = useState(() => getLocalDateString()); // YYYY-MM-DD
+  const [selectedMonth, setSelectedMonth] = useState(() => getLocalMonthString()); // YYYY-MM
 
   // Tabs states
   const [activeTab, setActiveTab] = useState("sales"); // sales, payments, returns
@@ -363,7 +364,7 @@ const AdminDashboardPage = () => {
             {Icons.cash}
           </div>
           <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider block">Cash Collected</span>
-          <span className="text-lg font-black text-emerald-800 block mt-3 leading-none">
+          <span className="text-lg font-black text-emerald-800 dark:text-emerald-300 block mt-3 leading-none">
             {formatCurrency(tripMetrics.cash)}
           </span>
           <p className="text-xs text-slate-600 dark:text-slate-300 mt-3.5 leading-snug font-medium">
@@ -425,7 +426,7 @@ const AdminDashboardPage = () => {
             {Icons.globalDebt}
           </div>
           <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider block">Global Debt Risk</span>
-          <span className="text-lg font-black text-indigo-900 block mt-3 leading-none">
+          <span className="text-lg font-black text-indigo-900 dark:text-indigo-300 block mt-3 leading-none">
             {formatCurrency(secondaryStats.outstanding)}
           </span>
           <p className="text-xs text-slate-600 dark:text-slate-300 mt-3.5 leading-snug font-medium">
@@ -580,8 +581,8 @@ const AdminDashboardPage = () => {
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#0f172a" }} />
-                  <YAxis tick={{ fontSize: 11, fill: "#0f172a" }} />
+                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#64748b" }} />
+                  <YAxis tick={{ fontSize: 11, fill: "#64748b" }} />
                   <Tooltip formatter={(value) => formatCurrency(value)} contentStyle={{ borderRadius: "12px", border: "1px solid #e2e8f0" }} />
                   <Area type="monotone" dataKey="value" stroke="#f97316" strokeWidth={2.5} fillOpacity={1} fill="url(#adminColorValue)" />
                 </AreaChart>

@@ -53,4 +53,7 @@ const tripSessionSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+tripSessionSchema.index({ rep: 1, status: 1 });
+tripSessionSchema.index({ startTime: -1 });
+
 module.exports = mongoose.model("TripSession", tripSessionSchema);

@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import api from "../api/client";
+import { getLocalDateString } from "../utils/date";
+
+const getDaysAgoDateString = (days) => {
+  const d = new Date();
+  d.setDate(d.getDate() - days);
+  return getLocalDateString(d);
+};
 
 const formatCurrency = (value) =>
   `Rs. ${Number(value || 0).toLocaleString("en-LK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -42,14 +49,16 @@ const PaymentsPage = () => {
   const [search, setSearch] = useState("");
   const [methodFilter, setMethodFilter] = useState("all");
   const [chequeStatusFilter, setChequeStatusFilter] = useState("all");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
+  const [startDate, setStartDate] = useState(() => getDaysAgoDateString(30));
+  const [endDate, setEndDate] = useState(() => getLocalDateString());
+  const [showAllTime, setShowAllTime] = useState(false);
   const [inspectedPayment, setInspectedPayment] = useState(null);
   const [updatingChequeId, setUpdatingChequeId] = useState("");
   const [bounceTarget, setBounceTarget] = useState(null);
   const [bounceReason, setBounceReason] = useState("");
   const [bounceError, setBounceError] = useState("");
   const [bouncing, setBouncing] = useState(false);
+  const [managerTab, setManagerTab] = useState("audit"); // "audit" | "collect"
 
   const role = useMemo(() => localStorage.getItem("role") || "rep", []);
   const isManager = role === "manager" || role === "admin";
@@ -78,9 +87,17 @@ const PaymentsPage = () => {
     setLoading(true);
     setError("");
     try {
+      const paymentParams = {};
+      if (!showAllTime) {
+        if (startDate) paymentParams.from = startDate;
+        if (endDate) paymentParams.to = endDate;
+      }
       const [customerRes, paymentRes] = await Promise.all([
         api.get("/api/customers", { headers: authHeader }),
-        api.get("/api/payments", { headers: authHeader })
+        api.get("/api/payments", {
+          headers: authHeader,
+          params: Object.keys(paymentParams).length > 0 ? paymentParams : undefined
+        })
       ]);
       setCustomers(customerRes.data || []);
       setPayments(paymentRes.data || []);
@@ -93,7 +110,7 @@ const PaymentsPage = () => {
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [startDate, endDate, showAllTime]);
 
   useEffect(() => {
     const query = customerSearch.trim().toLowerCase();
@@ -257,33 +274,52 @@ const PaymentsPage = () => {
       return;
     }
 
-    if (!amount || Number(amount) <= 0) {
+    const numericAmount = Number(amount);
+    if (!amount || isNaN(numericAmount) || numericAmount <= 0) {
       setError("Enter a valid payment amount.");
+      return;
+    }
+
+    if (paymentMethod === "cheque" && (!chequeNo.trim() || !bankName.trim())) {
+      setError("Cheque number and bank name are required for cheque payments.");
       return;
     }
 
     setSaving(true);
     try {
+      // Auto-cap allocations to the entered payment amount so partial payments succeed cleanly
+      let remainingToAllocate = numericAmount;
       const allocations = [];
       unpaidInvoices.forEach((inv) => {
-        if (selectedInvoices[inv._id]) {
-          allocations.push({
-            invoice: inv._id,
-            invoiceNo: inv.invoiceNo,
-            allocatedAmount: inv.dueAmount
-          });
+        if (selectedInvoices[inv._id] && remainingToAllocate > 0) {
+          const allocateAmt = Math.min(Number(inv.dueAmount || 0), remainingToAllocate);
+          if (allocateAmt > 0) {
+            allocations.push({
+              invoice: inv._id,
+              invoiceNo: inv.invoiceNo,
+              allocatedAmount: Math.round(allocateAmt * 100) / 100
+            });
+            remainingToAllocate = Math.round((remainingToAllocate - allocateAmt) * 100) / 100;
+          }
         }
       });
 
+      const resolvedChequeStatus =
+        paymentMethod === "cheque"
+          ? isManager && chequeStatus === "cleared"
+            ? "cleared"
+            : "pending"
+          : undefined;
+
       const payload = {
         customer: selectedCustomerId,
-        amount: Number(amount),
+        amount: numericAmount,
         paymentMethod,
         note: note || undefined,
-        chequeNo: paymentMethod === "cheque" ? chequeNo : undefined,
-        bankName: paymentMethod === "cheque" ? bankName : undefined,
+        chequeNo: paymentMethod === "cheque" ? chequeNo.trim() : undefined,
+        bankName: paymentMethod === "cheque" ? bankName.trim() : undefined,
         chequeDate: paymentMethod === "cheque" && chequeDate ? chequeDate : undefined,
-        chequeStatus: paymentMethod === "cheque" ? chequeStatus : undefined,
+        chequeStatus: resolvedChequeStatus,
         allocations
       };
 
@@ -376,9 +412,9 @@ const PaymentsPage = () => {
   };
 
   // -------------------------------------------------------------
-  // 1. MANAGER VIEW RENDER
+  // 1. MANAGER VIEW RENDER (Audit Ledger tab)
   // -------------------------------------------------------------
-  if (isManager) {
+  if (isManager && managerTab === "audit") {
     return (
       <section className="space-y-6">
         {/* Header Banner */}
@@ -386,8 +422,28 @@ const PaymentsPage = () => {
           <div>
             <h1 className="text-2xl font-bold text-ink font-display">Collections Audit Ledger</h1>
             <p className="text-sm text-ink/60 mt-0.5">
-              Monitor route payments in real-time, inspect cheque clearance, and track sales receipts.
+              Monitor route payments in real-time, inspect cheque clearance, and record office collections.
             </p>
+          </div>
+          <div className="flex flex-wrap gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setManagerTab("audit")}
+              className="rounded-xl bg-ink px-4 py-2.5 text-xs font-bold text-sand shadow-sm"
+            >
+              Audit &amp; Cheques (ගෙවීම් පරීක්ෂාව)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setError("");
+                setSuccess("");
+                setManagerTab("collect");
+              }}
+              className="rounded-xl border border-ink/20 bg-white px-4 py-2.5 text-xs font-bold text-ink hover:bg-slatewash/40 transition"
+            >
+              + Record Office Collection (ගෙවීමක් සටහන් කරන්න)
+            </button>
           </div>
         </div>
 
@@ -506,7 +562,10 @@ const PaymentsPage = () => {
                 className="w-full rounded-xl border border-slatewash px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-ink/10 focus:border-ink transition bg-white text-ink/75"
                 type="date"
                 value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
+                onChange={(e) => {
+                  setShowAllTime(false);
+                  setStartDate(e.target.value);
+                }}
               />
             </div>
 
@@ -517,8 +576,50 @@ const PaymentsPage = () => {
                 className="w-full rounded-xl border border-slatewash px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-ink/10 focus:border-ink transition bg-white text-ink/75"
                 type="date"
                 value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
+                onChange={(e) => {
+                  setShowAllTime(false);
+                  setEndDate(e.target.value);
+                }}
               />
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slatewash/40 text-xs">
+            <span className="text-ink/60">
+              {showAllTime
+                ? "Showing all historical payment records"
+                : `Showing payments from ${startDate || "start"} to ${endDate || "today"} (server-filtered)`}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAllTime(false);
+                  setStartDate(getDaysAgoDateString(30));
+                  setEndDate(getLocalDateString());
+                }}
+                className={`rounded-lg px-3 py-1 text-xs font-bold transition ${
+                  !showAllTime
+                    ? "bg-ink text-sand"
+                    : "border border-slatewash text-ink/70 hover:bg-slatewash/40"
+                }`}
+              >
+                Last 30 Days
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAllTime(true);
+                  setStartDate("");
+                  setEndDate("");
+                }}
+                className={`rounded-lg px-3 py-1 text-xs font-bold transition ${
+                  showAllTime
+                    ? "bg-ink text-sand"
+                    : "border border-slatewash text-ink/70 hover:bg-slatewash/40"
+                }`}
+              >
+                All Time
+              </button>
             </div>
           </div>
         </div>
@@ -969,10 +1070,26 @@ const PaymentsPage = () => {
       {/* Header Banner */}
       <div className="rounded-2xl bg-white/80 p-6 shadow border-l-4 border-ink flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-ink">Receive Payments</h1>
-          <p className="text-sm text-ink/60 mt-0.5">Record route collections and knock off customer ledger cards.</p>
+          <h1 className="text-2xl font-bold text-ink">
+            {isManager ? "Record Office Collection" : "Receive Payments"}
+          </h1>
+          <p className="text-sm text-ink/60 mt-0.5">
+            {isManager
+              ? "Record direct office/warehouse customer payments and settle unpaid invoices."
+              : "Record route collections and knock off customer ledger cards."}
+          </p>
         </div>
-        <div className="rounded-xl bg-slatewash/60 px-4 py-3 text-xs border border-slatewash/70 flex gap-4 shrink-0">
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          {isManager && (
+            <button
+              type="button"
+              onClick={() => setManagerTab("audit")}
+              className="rounded-xl border border-ink/20 bg-white px-4 py-2.5 text-xs font-bold text-ink hover:bg-slatewash/40 transition"
+            >
+              ← Back to Audit Ledger
+            </button>
+          )}
+          <div className="rounded-xl bg-slatewash/60 px-4 py-3 text-xs border border-slatewash/70 flex gap-4 shrink-0">
           <div className="text-left">
             <div className="text-[10px] font-semibold text-ink/40 uppercase">Today Collections</div>
             <div className="text-sm font-bold text-ink">{formatCurrency(todaySummary.total)}</div>
@@ -983,6 +1100,7 @@ const PaymentsPage = () => {
               {formatCurrency(todaySummary.cash)} / {formatCurrency(todaySummary.cheque)}
             </div>
           </div>
+        </div>
         </div>
       </div>
 
@@ -1111,6 +1229,21 @@ const PaymentsPage = () => {
                     </table>
                   </div>
                 </div>
+                {(() => {
+                  const selectedTotalDue = unpaidInvoices.reduce(
+                    (sum, inv) => (selectedInvoices[inv._id] ? sum + Number(inv.dueAmount || 0) : sum),
+                    0
+                  );
+                  const entered = Number(amount || 0);
+                  if (selectedTotalDue > 0 && entered > 0 && entered < selectedTotalDue) {
+                    return (
+                      <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-800">
+                        Partial Payment: <strong>{formatCurrency(entered)}</strong> will be automatically allocated across the checked invoices (oldest first) up to the entered amount.
+                      </div>
+                    );
+                  }
+                  return null;
+                })()}
               </div>
             )}
 
@@ -1181,15 +1314,20 @@ const PaymentsPage = () => {
 
                 <div>
                   <label className="block text-xs font-bold text-ink/60 uppercase">Cheque Status</label>
-                  <select
-                    className="mt-1.5 w-full rounded-xl border border-slatewash px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ink/10 focus:border-ink transition bg-white text-ink/85"
-                    value={chequeStatus}
-                    onChange={(event) => setChequeStatus(event.target.value)}
-                  >
-                    <option value="pending">Pending Clearance</option>
-                    <option value="cleared">Cleared / Realised</option>
-                    <option value="returned">Returned / Bounced</option>
-                  </select>
+                  {isManager ? (
+                    <select
+                      className="mt-1.5 w-full rounded-xl border border-slatewash px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ink/10 focus:border-ink transition bg-white text-ink/85"
+                      value={chequeStatus}
+                      onChange={(event) => setChequeStatus(event.target.value)}
+                    >
+                      <option value="pending">Pending Clearance</option>
+                      <option value="cleared">Cleared / Realised</option>
+                    </select>
+                  ) : (
+                    <div className="mt-1.5 w-full rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm font-semibold text-amber-800">
+                      Pending Clearance (Manager verifies clearance)
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -1224,7 +1362,7 @@ const PaymentsPage = () => {
                     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                       <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                     </svg>
-                    Record Route Payment
+                    {isManager ? "Record Office Payment" : "Record Route Payment"}
                   </>
                 )}
               </button>

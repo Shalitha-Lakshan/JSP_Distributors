@@ -44,6 +44,7 @@ import { CustomerSelectorModal } from "../../src/components/pos/CustomerSelector
 import { QuantitySelector } from "../../src/components/pos/QuantitySelector";
 import { Badge } from "../../src/components/common/Badge";
 import { ReturnDetailModal } from "../../src/components/returns/ReturnDetailModal";
+import { printThermalReturn } from "../../src/utils/thermalPrint";
 import { useResponsive } from "../../src/hooks/useResponsive";
 import { BorderRadius, Colors, Spacing, Typography } from "../../src/theme/colors";
 
@@ -324,8 +325,9 @@ export default function ReturnsScreen() {
         }))
       });
     },
-    onSuccess: async () => {
+    onSuccess: async (createdReturn) => {
       const recordedValue = summaryTotals.totalValue;
+      const snapshotCustomer = selectedCustomer;
 
       // Reset form immediately so repeated returns stay clean
       setSelectedCustomer(null);
@@ -349,19 +351,44 @@ export default function ReturnsScreen() {
       ]);
       await refetchHistory();
 
+      // Enrich returned record with customer snapshot so 80mm slip has full details
+      const printableReturn: CustomerReturn | null = createdReturn
+        ? {
+            ...createdReturn,
+            customer:
+              typeof createdReturn.customer === "object" && createdReturn.customer
+                ? createdReturn.customer
+                : snapshotCustomer || createdReturn.customer
+          }
+        : null;
+
       Alert.alert(
         "Return Recorded Successfully",
         `Customer return of ${formatCurrency(
           recordedValue
         )} has been recorded. Customer balance has been adjusted and items are queued for Warehouse Inspection.`,
         [
-          {
-            text: "Back to Trip Returns",
-            onPress: () => router.back()
-          },
+          ...(printableReturn
+            ? [
+                {
+                  text: "Print 80mm Slip",
+                  onPress: () => {
+                    setSelectedReturn(printableReturn);
+                    setSelectedItemCode(printableReturn.items?.[0]?.itemCode);
+                    setDetailModalVisible(true);
+                    printThermalReturn(printableReturn).catch(() => {});
+                  }
+                }
+              ]
+            : []),
           {
             text: "View Trip History",
             onPress: () => setActiveTab("history")
+          },
+          {
+            text: "Back to Trip Returns",
+            style: "cancel",
+            onPress: () => router.back()
           }
         ]
       );

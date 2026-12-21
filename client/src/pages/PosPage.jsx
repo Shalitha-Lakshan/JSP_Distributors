@@ -318,7 +318,11 @@ const PosPage = () => {
       setCustomerId("");
       setCustomerSearch("");
       setIsWalkIn(false);
-      window.location.reload();
+      // Quietly refresh product stock counts without reloading the page so confirmation stays visible
+      api
+        .get("/api/products", { headers: authHeader, params: { status: "active" } })
+        .then((res) => setProducts(res.data || []))
+        .catch(() => {});
     } catch (err) {
       setError(err.response?.data?.message || "Failed to create order");
     } finally {
@@ -538,7 +542,9 @@ const PosPage = () => {
           <div className="rounded-3xl bg-white p-5 shadow-sm border border-slatewash/55 space-y-4">
             <div className="flex items-center justify-between border-b border-slatewash/40 pb-3">
               <span className="text-xs font-bold text-ink/40 uppercase">Search Results</span>
-              <span className="text-xs font-semibold text-ink/50">Showing top {Math.min(filteredProducts.length, 12)} entries</span>
+              <span className="text-xs font-semibold text-ink/50">
+                Showing {filteredProducts.length} {filteredProducts.length === 1 ? "product" : "products"}
+              </span>
             </div>
 
             {loading ? (
@@ -547,8 +553,8 @@ const PosPage = () => {
                 <span className="text-xs text-ink/50 font-medium">Updating product index...</span>
               </div>
             ) : (
-              <div className="divide-y divide-slatewash/45">
-                {filteredProducts.slice(0, 12).map((item) => {
+              <div className="divide-y divide-slatewash/45 max-h-[540px] overflow-y-auto pr-1">
+                {filteredProducts.map((item) => {
                   const stock = item.totalStock || 0;
                   const inCart = getCartQty(item._id);
                   const isAvailable = stock > 0;

@@ -16,7 +16,9 @@ import { Badge } from "../common/Badge";
 import { Button } from "../common/Button";
 import { useResponsive } from "../../hooks/useResponsive";
 import { BorderRadius, Colors, Spacing, Typography, useAppTheme } from "../../theme/colors";
-import { printInvoice, shareInvoicePdf } from "../../services/invoicePdf";
+import { shareInvoicePdf } from "../../services/invoicePdf";
+import { printThermalInvoice } from "../../utils/thermalPrint";
+import { isPrintInProgress, isUserCancelledError } from "../../utils/printManager";
 import { InvoicePreviewModal } from "./InvoicePreviewModal";
 
 interface InvoiceReceiptModalProps {
@@ -213,34 +215,30 @@ export const InvoiceReceiptModal: React.FC<InvoiceReceiptModalProps> = ({
   // Responsive max height for scroll list
   const scrollMaxHeight = Math.max(220, Math.min(Math.round(screenHeight * 0.48), 380));
 
-  const handlePrint = async () => {
+  const handlePrintThermal = async () => {
+    if (isPrinting || isSharing || isPrintInProgress()) return;
     try {
       setIsPrinting(true);
-      await printInvoice(currentDoc, { isOrder, batches: availableBatches });
+      await printThermalInvoice(currentDoc, { isOrder, batches: availableBatches });
     } catch (err: any) {
-      Alert.alert("Print Error", err?.message || "Failed to trigger print dialog.");
+      if (isUserCancelledError(err)) return;
+      Alert.alert("Print Notice", err?.message || "Failed to open 80mm thermal print dialog.");
     } finally {
       setIsPrinting(false);
     }
   };
 
   const handleShare = async () => {
+    if (isPrinting || isSharing || isPrintInProgress()) return;
     try {
       setIsSharing(true);
       await shareInvoicePdf(currentDoc, { isOrder, batches: availableBatches });
     } catch (err: any) {
-      const msg = String(err?.message || "").toLowerCase();
-      if (
-        msg.includes("canceled") ||
-        msg.includes("cancelled") ||
-        msg.includes("dismissed") ||
-        msg.includes("user did not share") ||
-        msg.includes("abort")
-      ) {
+      if (isUserCancelledError(err)) {
         return;
       }
       console.error("[Share PDF Failed in Receipt Modal]", err);
-      Alert.alert("Share Error", err?.message || "Failed to share invoice PDF.");
+      Alert.alert("Share Notice", err?.message || "Failed to share invoice PDF.");
     } finally {
       setIsSharing(false);
     }
@@ -611,103 +609,124 @@ export const InvoiceReceiptModal: React.FC<InvoiceReceiptModalProps> = ({
                   ]}
                 >
                   <Text style={[styles.netTotalKey, { color: theme.textPrimary }]}>
-                    {isOrder ? "Net Order Total" : "Net Payable Total"}
+                    GRAND TOTAL
                   </Text>
                   <Text style={[styles.netTotalVal, { color: theme.primary }]}>
                     {formatLKR(netTotal)}
                   </Text>
                 </View>
 
-                {!isOrder && (
-                  <>
-                    <View style={styles.summaryRow}>
-                      <Text style={[styles.summaryKey, { color: theme.textSecondary }]}>
-                        Amount Paid
-                      </Text>
-                      <Text style={[styles.summaryVal, { color: theme.success }]}>
-                        {formatLKR(paidAmount)}
-                      </Text>
-                    </View>
-                    {dueAmount > 0 && (
-                      <View
-                        style={[
-                          styles.summaryRow,
-                          { borderTopWidth: 1, borderTopColor: theme.border, paddingTop: 4 }
-                        ]}
-                      >
-                        <Text style={[styles.summaryKey, { color: theme.danger, fontWeight: "700" }]}>
-                          Due Balance
-                        </Text>
-                        <Text style={[styles.summaryVal, { color: theme.danger }]}>
-                          {formatLKR(dueAmount)}
-                        </Text>
-                      </View>
-                    )}
-                  </>
-                )}
+                <View
+                  style={[
+                    styles.summaryRow,
+                    { borderTopWidth: 1, borderTopColor: theme.border, paddingTop: 4 }
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.summaryKey,
+                      {
+                        color: dueAmount > 0 ? theme.danger : theme.textSecondary,
+                        fontWeight: "700"
+                      }
+                    ]}
+                  >
+                    DUE BALANCE
+                  </Text>
+                  <Text
+                    style={[
+                      styles.summaryVal,
+                      { color: dueAmount > 0 ? theme.danger : theme.textPrimary }
+                    ]}
+                  >
+                    {formatLKR(dueAmount)}
+                  </Text>
+                </View>
               </View>
             </ScrollView>
 
-            {/* Print & Share Action Row */}
+            {/* Primary 80mm Thermal Print Button */}
+            <TouchableOpacity
+              onPress={handlePrintThermal}
+              disabled={isPrinting || isSharing}
+              style={[
+                styles.thermalPrimaryBtn,
+                { backgroundColor: theme.primary },
+                (isPrinting || isSharing) && { opacity: 0.65 }
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Print 80mm Receipt"
+            >
+              {isPrinting ? (
+                <ActivityIndicator size="small" color={isDark ? "#0b1220" : "#ffffff"} />
+              ) : (
+                <>
+                  <Printer
+                    size={17}
+                    color={isDark ? "#0b1220" : "#ffffff"}
+                    style={{ marginRight: 6 }}
+                  />
+                  <Text
+                    style={[
+                      styles.thermalPrimaryBtnText,
+                      { color: isDark ? "#0b1220" : "#ffffff" }
+                    ]}
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1.2}
+                  >
+                    Print 80mm Receipt
+                  </Text>
+                </>
+              )}
+            </TouchableOpacity>
+
+            {/* Secondary Share PDF (A4) & Preview Action Row */}
             <View style={styles.actionRow}>
               <TouchableOpacity
-                onPress={() => setIsPreviewOpen(true)}
-                style={[
-                  styles.actionBtnSecondary,
-                  { borderColor: theme.primary, backgroundColor: theme.surface }
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel="Preview Invoice"
-              >
-                <Eye size={16} color={theme.primary} style={{ marginRight: 4 }} />
-                <Text style={[styles.actionBtnSecondaryText, { color: theme.primary }]}>
-                  Preview
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={handlePrint}
+                onPress={handleShare}
                 disabled={isPrinting || isSharing}
-                style={[styles.actionBtnPrimary, { backgroundColor: theme.primary }]}
+                style={[styles.actionBtnClay, (isPrinting || isSharing) && { opacity: 0.65 }]}
                 accessibilityRole="button"
-                accessibilityLabel="Print Invoice"
+                accessibilityLabel="Share PDF or WhatsApp"
               >
-                {isPrinting ? (
-                  <ActivityIndicator size="small" color={isDark ? "#0b1220" : "#ffffff"} />
+                {isSharing ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
                 ) : (
                   <>
-                    <Printer
-                      size={16}
-                      color={isDark ? "#0b1220" : "#ffffff"}
-                      style={{ marginRight: 4 }}
-                    />
+                    <Share2 size={15} color="#ffffff" style={{ marginRight: 5 }} />
                     <Text
-                      style={[
-                        styles.actionBtnPrimaryText,
-                        { color: isDark ? "#0b1220" : "#ffffff" }
-                      ]}
+                      style={styles.actionBtnPrimaryText}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={1.2}
                     >
-                      Print
+                      Share PDF / WhatsApp
                     </Text>
                   </>
                 )}
               </TouchableOpacity>
 
               <TouchableOpacity
-                onPress={handleShare}
-                disabled={isPrinting || isSharing}
-                style={styles.actionBtnClay}
+                onPress={() => setIsPreviewOpen(true)}
+                style={[
+                  styles.actionBtnSecondary,
+                  {
+                    borderColor: theme.primary,
+                    borderWidth: 1.2,
+                    backgroundColor: theme.surface,
+                    flex: 0.72
+                  }
+                ]}
                 accessibilityRole="button"
-                accessibilityLabel="Share Invoice PDF"
+                accessibilityLabel="Preview A4 Invoice"
               >
-                {isSharing ? (
-                  <ActivityIndicator size="small" color="#ffffff" />
-                ) : (
-                  <>
-                    <Share2 size={16} color="#ffffff" style={{ marginRight: 4 }} />
-                    <Text style={styles.actionBtnPrimaryText}>Share PDF</Text>
-                  </>
-                )}
+                <Eye size={15} color={theme.primary} style={{ marginRight: 4 }} />
+                <Text
+                  style={[styles.actionBtnSecondaryText, { color: theme.primary }]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.2}
+                >
+                  Preview A4
+                </Text>
               </TouchableOpacity>
             </View>
 
@@ -959,6 +978,21 @@ const styles = StyleSheet.create({
   netTotalVal: {
     fontSize: Typography.sm + 1,
     fontWeight: "900"
+  },
+  thermalPrimaryBtn: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 11,
+    paddingHorizontal: Spacing.md,
+    borderRadius: BorderRadius.md,
+    marginTop: Spacing.sm
+  },
+  thermalPrimaryBtnText: {
+    fontSize: Typography.sm,
+    fontWeight: "800",
+    color: "#ffffff"
   },
   actionRow: {
     flexDirection: "row",

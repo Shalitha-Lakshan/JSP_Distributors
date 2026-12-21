@@ -286,7 +286,7 @@ export default function ProfileScreen() {
               </Text>
             </View>
           </View>
-          <Text style={[styles.versionText, { color: theme.textMuted }]}>JSP Distributors Mobile v1.0.0 (Milestone 1 & 2)</Text>
+          <Text style={[styles.versionText, { color: theme.textMuted }]}>JSP Distributors Mobile v1.0.0</Text>
         </Card>
 
         {/* Offline Van Orders Navigation */}

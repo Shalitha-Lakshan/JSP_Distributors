@@ -98,7 +98,8 @@ const reserveStockForItems = async (items, preservedPricesMap = null) => {
       remaining -= takeQty;
       const batchCost = Number(batch.billingPrice || 0);
       const batchSelling = Number(batch.sellingPrice || 0);
-      const batchTotal = takeQty * batchCost;
+      const batchTotal = Math.round(takeQty * batchCost * 100) / 100;
+      const batchSellingTotal = Math.round(takeQty * batchSelling * 100) / 100;
 
       usedBatches.push({
         batchId: batch._id,
@@ -106,7 +107,8 @@ const reserveStockForItems = async (items, preservedPricesMap = null) => {
         qty: takeQty,
         billingPrice: batchCost,
         sellingPrice: batchSelling,
-        lineTotal: batchTotal
+        lineTotal: batchTotal,
+        sellingLineTotal: batchSellingTotal
       });
 
       batchUpdates.push({
@@ -270,6 +272,9 @@ const createOrder = async (req, res) => {
   }
 
   let bookingReturnDoc = null;
+  let appliedBatchDeductions = [];
+  let appliedProductDeductions = [];
+  let orderPersisted = false;
 
   try {
     const activeTrip = await TripSession.findOne({
@@ -364,59 +369,49 @@ const createOrder = async (req, res) => {
       await assertCustomerCreditLimit(existingCustomer, netTotal);
     }
 
-    const appliedBatchDeductions = [];
-    const appliedProductDeductions = [];
+    appliedBatchDeductions = [];
+    appliedProductDeductions = [];
 
-    try {
-      if (batchUpdates.length > 0) {
-        for (const update of batchUpdates) {
-          const updatedBatch = await StockBatch.findOneAndUpdate(
-            { _id: update.batchId, remainingQty: { $gte: update.takeQty } },
-            { $inc: { remainingQty: -update.takeQty } },
-            { new: true }
+    if (batchUpdates.length > 0) {
+      for (const update of batchUpdates) {
+        const updatedBatch = await StockBatch.findOneAndUpdate(
+          { _id: update.batchId, remainingQty: { $gte: update.takeQty } },
+          { $inc: { remainingQty: -update.takeQty } },
+          { new: true }
+        );
+
+        if (!updatedBatch) {
+          const err = new Error(
+            "Stock conflict: Available units were claimed by another transaction during processing. Please refresh and retry."
           );
-
-          if (!updatedBatch) {
-            const err = new Error(
-              "Stock conflict: Available units were claimed by another transaction during processing. Please refresh and retry."
-            );
-            err.status = 409;
-            err.statusCode = 409;
-            throw err;
-          }
-
-          appliedBatchDeductions.push(update);
+          err.status = 409;
+          err.statusCode = 409;
+          throw err;
         }
-      }
 
-      if (stockUpdates.size > 0) {
-        for (const [productId, qty] of stockUpdates.entries()) {
-          const updatedProd = await Product.findOneAndUpdate(
-            { _id: productId, totalStock: { $gte: qty } },
-            { $inc: { totalStock: -qty } },
-            { new: true }
+        appliedBatchDeductions.push(update);
+      }
+    }
+
+    if (stockUpdates.size > 0) {
+      for (const [productId, qty] of stockUpdates.entries()) {
+        const updatedProd = await Product.findOneAndUpdate(
+          { _id: productId, totalStock: { $gte: qty } },
+          { $inc: { totalStock: -qty } },
+          { new: true }
+        );
+
+        if (!updatedProd) {
+          const err = new Error(
+            "Product stock conflict: Insufficient total stock remaining. Please refresh catalogue."
           );
-
-          if (!updatedProd) {
-            const err = new Error(
-              "Product stock conflict: Insufficient total stock remaining. Please refresh catalogue."
-            );
-            err.status = 409;
-            err.statusCode = 409;
-            throw err;
-          }
-
-          appliedProductDeductions.push({ productId, qty });
+          err.status = 409;
+          err.statusCode = 409;
+          throw err;
         }
+
+        appliedProductDeductions.push({ productId, qty });
       }
-    } catch (err) {
-      for (const ded of appliedBatchDeductions) {
-        await StockBatch.findByIdAndUpdate(ded.batchId, { $inc: { remainingQty: ded.takeQty } });
-      }
-      for (const ded of appliedProductDeductions) {
-        await Product.findByIdAndUpdate(ded.productId, { $inc: { totalStock: ded.qty } });
-      }
-      throw err;
     }
 
     const counter = await Counter.findOneAndUpdate(
@@ -490,6 +485,7 @@ const createOrder = async (req, res) => {
       idempotencyKey:
         idempotencyKey && typeof idempotencyKey === "string" ? idempotencyKey.trim() : undefined
     });
+    orderPersisted = true;
 
     if (bookingReturnDoc) {
       bookingReturnDoc.orderId = order._id;
@@ -505,7 +501,20 @@ const createOrder = async (req, res) => {
 
     return res.status(201).json(order);
   } catch (err) {
-    if (bookingReturnDoc) {
+    // Roll back stock deductions if Order.create (or any pre-commit step) failed
+    if (!orderPersisted) {
+      for (const ded of appliedBatchDeductions) {
+        try {
+          await StockBatch.findByIdAndUpdate(ded.batchId, { $inc: { remainingQty: ded.takeQty } });
+        } catch {}
+      }
+      for (const ded of appliedProductDeductions) {
+        try {
+          await Product.findByIdAndUpdate(ded.productId, { $inc: { totalStock: ded.qty } });
+        } catch {}
+      }
+    }
+    if (bookingReturnDoc && !orderPersisted) {
       try {
         await Return.findByIdAndDelete(bookingReturnDoc._id);
       } catch {}
@@ -555,7 +564,16 @@ const listOrders = async (req, res) => {
     }
   }
 
-  const orders = await Order.find(filter)
+  // Optional Sri Lanka (+05:30) date-window filter
+  if (req.query.from || req.query.to) {
+    const { getSriLankaRangeBounds } = require("../utils/sriLankaDate");
+    const { start, end } = getSriLankaRangeBounds(req.query.from, req.query.to);
+    filter.createdAt = {};
+    if (start) filter.createdAt.$gte = start;
+    if (end) filter.createdAt.$lte = end;
+  }
+
+  let query = Order.find(filter)
     .populate("customer", "name phone address customerType")
     .populate("cashier", "name")
     .populate("tripId", "route")
@@ -563,6 +581,15 @@ const listOrders = async (req, res) => {
     .populate({ path: "items.usedBatches.batchId", select: "sellingPrice billingPrice batchNo" })
     .populate("saleId", "paymentMethod status invoiceNo chequeBank chequeNo chequeDate")
     .sort({ createdAt: -1 });
+
+  // Optional pagination (fully backward-compatible when omitted)
+  const limitNum = req.query.limit !== undefined ? Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 500) : null;
+  const pageNum = req.query.page !== undefined ? Math.max(parseInt(req.query.page, 10) || 1, 1) : 1;
+  if (limitNum) {
+    query = query.skip((pageNum - 1) * limitNum).limit(limitNum);
+  }
+
+  const orders = await query;
   return res.json(orders);
 };
 
@@ -579,6 +606,14 @@ const getOrder = async (req, res) => {
     return res.status(404).json({ message: "Order not found" });
   }
 
+  if (
+    req.user?.role === "rep" &&
+    order.cashier &&
+    String(order.cashier._id || order.cashier) !== String(req.user._id)
+  ) {
+    return res.status(403).json({ message: "Forbidden: You can only view your own orders." });
+  }
+
   return res.json(order);
 };
 
@@ -590,6 +625,14 @@ const updateOrder = async (req, res) => {
 
   if (!order) {
     return res.status(404).json({ message: "Order not found" });
+  }
+
+  if (
+    req.user?.role === "rep" &&
+    order.cashier &&
+    String(order.cashier) !== String(req.user._id)
+  ) {
+    return res.status(403).json({ message: "Forbidden: You can only edit your own orders." });
   }
 
   if (order.orderStatus !== "pending_delivery") {
@@ -747,6 +790,8 @@ const updateOrder = async (req, res) => {
     // 3. Perform reservation transition safely:
     // If any error occurs during reserveStockForItems, restore original reserved stock so allocations are preserved
     const previousItems = order.items;
+    const appliedUpdateBatchDeductions = [];
+    const appliedUpdateProductDeductions = [];
     try {
       if (order.stockReserved) {
         await restoreReservedStock(previousItems);
@@ -765,17 +810,39 @@ const updateOrder = async (req, res) => {
 
       if (batchUpdates.length > 0) {
         for (const update of batchUpdates) {
-          await StockBatch.findByIdAndUpdate(update.batchId, {
-            $inc: { remainingQty: -update.takeQty }
-          });
+          const updatedBatch = await StockBatch.findOneAndUpdate(
+            { _id: update.batchId, remainingQty: { $gte: update.takeQty } },
+            { $inc: { remainingQty: -update.takeQty } },
+            { new: true }
+          );
+          if (!updatedBatch) {
+            const conflictErr = new Error(
+              "Stock conflict: Available batch units changed while updating order. Please retry."
+            );
+            conflictErr.status = 409;
+            conflictErr.statusCode = 409;
+            throw conflictErr;
+          }
+          appliedUpdateBatchDeductions.push(update);
         }
       }
 
       if (stockUpdates.size > 0) {
         for (const [productId, qty] of stockUpdates.entries()) {
-          await Product.findByIdAndUpdate(productId, {
-            $inc: { totalStock: -qty }
-          });
+          const updatedProd = await Product.findOneAndUpdate(
+            { _id: productId, totalStock: { $gte: qty } },
+            { $inc: { totalStock: -qty } },
+            { new: true }
+          );
+          if (!updatedProd) {
+            const conflictErr = new Error(
+              "Product stock conflict: Insufficient total stock remaining while updating order."
+            );
+            conflictErr.status = 409;
+            conflictErr.statusCode = 409;
+            throw conflictErr;
+          }
+          appliedUpdateProductDeductions.push({ productId, qty });
         }
       }
 
@@ -783,14 +850,32 @@ const updateOrder = async (req, res) => {
       order.orderTotal = orderItems.reduce((sum, item) => sum + item.lineTotal, 0);
       order.stockReserved = true;
     } catch (err) {
+      // Undo any partial new deductions first
+      for (const ded of appliedUpdateBatchDeductions) {
+        try {
+          await StockBatch.findByIdAndUpdate(ded.batchId, { $inc: { remainingQty: ded.takeQty } });
+        } catch {}
+      }
+      for (const ded of appliedUpdateProductDeductions) {
+        try {
+          await Product.findByIdAndUpdate(ded.productId, { $inc: { totalStock: ded.qty } });
+        } catch {}
+      }
+      // Re-reserve the original order items so stock reservation stays consistent
       if (order.stockReserved) {
         try {
           const { batchUpdates, stockUpdates } = await reserveStockForItems(previousItems, preservedPricesMap);
           for (const update of batchUpdates) {
-            await StockBatch.findByIdAndUpdate(update.batchId, { $inc: { remainingQty: -update.takeQty } });
+            await StockBatch.findOneAndUpdate(
+              { _id: update.batchId, remainingQty: { $gte: update.takeQty } },
+              { $inc: { remainingQty: -update.takeQty } }
+            );
           }
           for (const [productId, qty] of stockUpdates.entries()) {
-            await Product.findByIdAndUpdate(productId, { $inc: { totalStock: -qty } });
+            await Product.findOneAndUpdate(
+              { _id: productId, totalStock: { $gte: qty } },
+              { $inc: { totalStock: -qty } }
+            );
           }
         } catch {}
       }
@@ -1077,6 +1162,14 @@ const deliverOrder = async (req, res) => {
     return res.status(404).json({ message: "Order not found" });
   }
 
+  if (
+    req.user?.role === "rep" &&
+    order.cashier &&
+    String(order.cashier) !== String(req.user._id)
+  ) {
+    return res.status(403).json({ message: "Forbidden: You can only deliver your own orders." });
+  }
+
   if (order.orderStatus !== "pending_delivery") {
     return res.status(400).json({ message: "Order is not pending delivery" });
   }
@@ -1261,6 +1354,25 @@ const deliverOrder = async (req, res) => {
     }
   }
 
+  // Atomic delivery lock prevents double-delivery race conditions on concurrent requests
+  const lockedOrder = await Order.findOneAndUpdate(
+    {
+      _id: order._id,
+      orderStatus: "pending_delivery",
+      deliveryInProgress: { $ne: true }
+    },
+    { $set: { deliveryInProgress: true } },
+    { new: true }
+  );
+
+  if (!lockedOrder) {
+    return res.status(409).json({
+      message: "This order is already being delivered or has already been delivered."
+    });
+  }
+
+  let deliveryCompleted = false;
+
   try {
     const activeTrip = await TripSession.findOne({
       $or: [{ rep: req.user?._id }, { salesRep: req.user?._id }],
@@ -1277,28 +1389,28 @@ const deliverOrder = async (req, res) => {
       chequeBank,
       chequeNo,
       chequeDate,
-      customer: order.customer,
+      customer: lockedOrder.customer,
       saleType:
-        order.customer && numericPaid > 0 && numericPaid < netTotal ? "credit" : "walk-in",
+        lockedOrder.customer && numericPaid < netTotal ? "credit" : "walk-in",
       cashierId: req.user?._id,
-      orderId: order._id,
-      skipProductStockUpdate: order.stockReserved,
-      skipBatchUpdate: order.stockReserved,
-      tripId: activeTrip ? activeTrip._id : (order.tripId || undefined)
+      orderId: lockedOrder._id,
+      skipProductStockUpdate: lockedOrder.stockReserved,
+      skipBatchUpdate: lockedOrder.stockReserved,
+      tripId: activeTrip ? activeTrip._id : (lockedOrder.tripId || undefined)
     });
 
     if (activeTrip) {
-      order.tripId = activeTrip._id;
-      if (!activeTrip.ordersBooked.includes(order._id)) {
-        activeTrip.ordersBooked.push(order._id);
+      lockedOrder.tripId = activeTrip._id;
+      if (!activeTrip.ordersBooked.includes(lockedOrder._id)) {
+        activeTrip.ordersBooked.push(lockedOrder._id);
         await activeTrip.save();
       }
     }
 
     const dueAmount = sale.dueAmount || 0;
-    if (order.customer) {
+    if (lockedOrder.customer) {
       if (dueAmount > 0) {
-        await Customer.findByIdAndUpdate(order.customer, {
+        await Customer.findByIdAndUpdate(lockedOrder.customer, {
           $inc: { outstandingBalance: dueAmount }
         });
       }
@@ -1307,10 +1419,10 @@ const deliverOrder = async (req, res) => {
     if (resolvedPaymentMethod === "cash" || resolvedPaymentMethod === "cheque") {
       const netCollected = sale.paidAmount - (sale.balance || 0);
       if (netCollected > 0) {
-        if (order.customer) {
+        if (lockedOrder.customer) {
           const paymentPayload = {
-            paymentNo: `PAY-${Date.now()}`,
-            customer: order.customer,
+            paymentNo: `PAY-${Date.now()}-${Math.floor(Math.random() * 1000).toString().padStart(3, "0")}`,
+            customer: lockedOrder.customer,
             amount: netCollected,
             paymentMethod: resolvedPaymentMethod,
             receivedBy: req.user?._id,
@@ -1356,13 +1468,14 @@ const deliverOrder = async (req, res) => {
       }
     }
 
-    order.orderStatus = "delivered";
-    order.paymentStatus = sale.paymentStatus;
-    order.paymentMethod = resolvedPaymentMethod;
+    lockedOrder.orderStatus = "delivered";
+    lockedOrder.deliveryInProgress = false;
+    lockedOrder.paymentStatus = sale.paymentStatus;
+    lockedOrder.paymentMethod = resolvedPaymentMethod;
     if (resolvedPaymentMethod === "cheque") {
-      order.chequeBank = chequeBank;
-      order.chequeNo = chequeNo;
-      if (chequeDate) order.chequeDate = new Date(chequeDate);
+      lockedOrder.chequeBank = chequeBank;
+      lockedOrder.chequeNo = chequeNo;
+      if (chequeDate) lockedOrder.chequeDate = new Date(chequeDate);
     }
     // Sync 1:1 returnId references created during sale creation back onto order.returns[] & order.returnItems[]
     const syncedOrderReturns = validatedReturns.map((retLine, idx) => ({
@@ -1370,19 +1483,20 @@ const deliverOrder = async (req, res) => {
       returnId: retLine.returnId || sale.returns?.[idx]?.returnId || undefined
     }));
 
-    order.deliveryDate = new Date();
-    order.saleId = sale._id;
-    order.returns = syncedOrderReturns;
-    order.returnItems = syncedOrderReturns;
-    order.orderTotal = sale.orderTotal;
-    order.returnTotal = sale.returnTotal;
-    order.discount = sale.discount;
-    order.discountPercent = sale.discountPercent;
-    order.netTotal = sale.netTotal;
-    order.paidAmount = sale.paidAmount;
-    order.dueAmount = sale.dueAmount;
-    order.stockReserved = false;
-    await order.save();
+    lockedOrder.deliveryDate = new Date();
+    lockedOrder.saleId = sale._id;
+    lockedOrder.returns = syncedOrderReturns;
+    lockedOrder.returnItems = syncedOrderReturns;
+    lockedOrder.orderTotal = sale.orderTotal;
+    lockedOrder.returnTotal = sale.returnTotal;
+    lockedOrder.discount = sale.discount;
+    lockedOrder.discountPercent = sale.discountPercent;
+    lockedOrder.netTotal = sale.netTotal;
+    lockedOrder.paidAmount = sale.paidAmount;
+    lockedOrder.dueAmount = sale.dueAmount;
+    lockedOrder.stockReserved = false;
+    await lockedOrder.save();
+    deliveryCompleted = true;
 
     await sale.populate([
       { path: "customer", select: "name phone address customerType" },
@@ -1391,8 +1505,15 @@ const deliverOrder = async (req, res) => {
       { path: "orderId", select: "orderNo" }
     ]);
 
-    return res.json({ order, sale });
+    return res.json({ order: lockedOrder, sale });
   } catch (err) {
+    if (!deliveryCompleted) {
+      try {
+        await Order.findByIdAndUpdate(lockedOrder._id, {
+          $set: { deliveryInProgress: false }
+        });
+      } catch {}
+    }
     const status = err.status || err.statusCode || 400;
     return res.status(status).json({
       message: err.message || "Failed to deliver order",

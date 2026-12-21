@@ -17,7 +17,7 @@ const { requireAuth, requireRole } = require("../middleware/auth");
 
 const router = express.Router();
 
-router.post("/add", requireAuth, addStock);
+router.post("/add", requireAuth, requireRole(["admin", "manager"]), addStock);
 router.get("/batches", requireAuth, listBatches);
 router.get("/product/:productId", requireAuth, listBatchesForProduct);
 router.get("/low-stock", requireAuth, lowStock);

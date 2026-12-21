@@ -53,8 +53,9 @@ import { parseCreditLimitError } from "../../src/utils/creditLimitError";
 import { useAuthStore } from "../../src/store/authStore";
 import { useNetworkStatus } from "../../src/hooks/useNetworkStatus";
 import { offlineOrderService } from "../../src/services/offlineOrderService";
+import { getLocalDateString } from "../../src/utils/date";
 
-const getTodayDateString = () => new Date().toISOString().split("T")[0];
+const getTodayDateString = () => getLocalDateString();
 
 const formatLKR = (val?: number) =>
   `Rs. ${Number(val || 0).toLocaleString("en-LK", {
@@ -86,6 +87,7 @@ export default function CartScreen() {
     discountPercent,
     editingDraftId,
     editingDraftIdempotencyKey,
+    editingDraftCheque,
     incrementQuantity,
     decrementQuantity,
     updateQuantity,
@@ -166,6 +168,14 @@ export default function CartScreen() {
   const [chequeNoError, setChequeNoError] = useState<string | null>(null);
   const [bankNameError, setBankNameError] = useState<string | null>(null);
   const [chequeDateError, setChequeDateError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (editingDraftCheque) {
+      setChequeNo(editingDraftCheque.chequeNo || "");
+      setBankName(editingDraftCheque.chequeBank || "");
+      setChequeDate(editingDraftCheque.chequeDate || getTodayDateString());
+    }
+  }, [editingDraftCheque]);
 
   const resetChequeDetails = () => {
     setChequeNo("");
@@ -365,6 +375,10 @@ export default function CartScreen() {
   const isCreditOverLimit =
     hasCustomer && customerCreditLimit > 0 && projectedCreditDue > availableCredit;
 
+  const hasBlockingPricingWarning = isOfflineMode
+    ? items.some((i) => Number(i.billingPrice || 0) <= 0)
+    : hasPricingWarning();
+
   const checkoutButtonTitle = isSubmitting
     ? "Processing..."
     : isOfflineMode
@@ -373,7 +387,7 @@ export default function CartScreen() {
       : `Save Offline Van Order (${formatLKR(netTotal)})`
     : hasStockWarning()
     ? "Stock Unavailable - Adjust Cart"
-    : hasPricingWarning()
+    : hasBlockingPricingWarning
     ? "FIFO Pricing Unavailable"
     : isSaleMode
     ? `Confirm Direct Sale (${formatLKR(netTotal)})`
@@ -614,18 +628,29 @@ export default function CartScreen() {
 
       try {
         setIsSubmitting(true);
+        const includeCheque =
+          paymentMethod === "cheque" && Boolean(chequeNo.trim() || bankName.trim());
         const draft = await offlineOrderService.saveDraftFromCart({
           items,
           returns,
           customer: selectedCustomer,
           activeTrip,
           discountPercent,
+          ...(includeCheque
+            ? {
+                paymentMethod: "cheque",
+                chequeBank: bankName.trim() || undefined,
+                chequeNo: chequeNo.trim() || undefined,
+                chequeDate: chequeDate.trim() || undefined
+              }
+            : {}),
           user: user!,
           existingDraftId: editingDraftId || undefined,
           existingIdempotencyKey: editingDraftIdempotencyKey || undefined
         });
 
         clearCart();
+        resetChequeDetails();
         setIsSubmitting(false);
 
         Alert.alert(
@@ -1296,12 +1321,12 @@ export default function CartScreen() {
                       isSubmitting ||
                       !activeTrip ||
                       (!isOfflineMode && hasStockWarning()) ||
-                      hasPricingWarning()
+                      hasBlockingPricingWarning
                     }
                     onPress={handleCheckout}
                     style={[
                       styles.checkoutBtn,
-                      ((!isOfflineMode && hasStockWarning()) || hasPricingWarning()) && { opacity: 0.6 }
+                      ((!isOfflineMode && hasStockWarning()) || hasBlockingPricingWarning) && { opacity: 0.6 }
                     ]}
                   />
                 </View>
@@ -1648,12 +1673,12 @@ export default function CartScreen() {
                 isSubmitting ||
                 !activeTrip ||
                 (!isOfflineMode && hasStockWarning()) ||
-                hasPricingWarning()
+                hasBlockingPricingWarning
               }
               onPress={handleCheckout}
               style={[
                 styles.checkoutBtn,
-                ((!isOfflineMode && hasStockWarning()) || hasPricingWarning()) && { opacity: 0.6 }
+                ((!isOfflineMode && hasStockWarning()) || hasBlockingPricingWarning) && { opacity: 0.6 }
               ]}
             />
           </View>

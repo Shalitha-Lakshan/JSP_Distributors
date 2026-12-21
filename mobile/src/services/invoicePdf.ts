@@ -3,6 +3,11 @@ import * as Sharing from "expo-sharing";
 import * as FileSystem from "expo-file-system/legacy";
 import { Paths } from "expo-file-system";
 import { Order, Sale } from "../types";
+import {
+  SafePrintResult,
+  runExclusivePrintTask,
+  safePrintHtml
+} from "../utils/printManager";
 
 // Clean lotus-and-wave vector emblem (without embedded "JSP" letters to prevent "JSP JSP DISTRIBUTORS" duplication)
 const JSP_LOTUS_EMBLEM_SVG = `
@@ -46,9 +51,9 @@ const escapeHtml = (unsafe?: string): string => {
 
 export const splitRsCts = (val?: number) => {
   const num = Number(val || 0);
-  const rounded = Math.round(num * 100) / 100;
-  const rs = Math.floor(rounded);
-  const cts = Math.round((rounded - rs) * 100);
+  const totalCents = Math.round(num * 100);
+  const rs = Math.floor(totalCents / 100);
+  const cts = Math.abs(totalCents % 100);
   return {
     rs: rs.toLocaleString("en-LK"),
     cts: cts.toString().padStart(2, "0")
@@ -408,10 +413,8 @@ export const generateInvoiceHtml = (
 
   const orderTotalRsCts = splitRsCts(orderTotal);
   const discountRsCts = splitRsCts(discountVal);
-  const grossAfterDiscountRsCts = splitRsCts(grossAfterDiscount);
   const returnTotalRsCts = splitRsCts(returnTotalVal);
   const netTotalRsCts = splitRsCts(netTotalVal);
-  const paidAmountRsCts = splitRsCts(paidAmountVal);
   const dueAmountRsCts = splitRsCts(dueAmountVal);
 
   return `<!DOCTYPE html>
@@ -930,7 +933,7 @@ export const generateInvoiceHtml = (
         </div>
       </div>
 
-      <!-- Totals Table -->
+      <!-- Totals Table (Simplified: Total, conditional Discount, conditional Market Returns, Grand Total, Due Balance) -->
       <div class="totals-side">
         <table class="totals-table">
           <tbody>
@@ -939,30 +942,28 @@ export const generateInvoiceHtml = (
               <td class="total-rs-col">${orderTotalRsCts.rs}</td>
               <td class="total-cts-col">${orderTotalRsCts.cts}</td>
             </tr>
-            <tr>
-              <td class="total-title-col">Less Discount${discountPercentVal > 0 ? ` (${discountPercentVal}%)` : ""}</td>
-              <td class="total-rs-col" style="color: #b91c1c;">${discountRsCts.rs}</td>
-              <td class="total-cts-col" style="color: #b91c1c;">${discountRsCts.cts}</td>
-            </tr>
-            <tr>
-              <td class="total-title-col">Gross Total</td>
-              <td class="total-rs-col">${grossAfterDiscountRsCts.rs}</td>
-              <td class="total-cts-col">${grossAfterDiscountRsCts.cts}</td>
-            </tr>
-            <tr>
-              <td class="total-title-col">Market Returns</td>
-              <td class="total-rs-col" style="color: #b91c1c;">${returnTotalRsCts.rs}</td>
-              <td class="total-cts-col" style="color: #b91c1c;">${returnTotalRsCts.cts}</td>
-            </tr>
+            ${
+              discountVal > 0
+                ? `<tr>
+                    <td class="total-title-col">Less Discount${discountPercentVal > 0 ? ` (${discountPercentVal}%)` : ""}</td>
+                    <td class="total-rs-col" style="color: #b91c1c;">${discountRsCts.rs}</td>
+                    <td class="total-cts-col" style="color: #b91c1c;">${discountRsCts.cts}</td>
+                  </tr>`
+                : ""
+            }
+            ${
+              returnTotalVal > 0
+                ? `<tr>
+                    <td class="total-title-col">Market Returns</td>
+                    <td class="total-rs-col" style="color: #b91c1c;">${returnTotalRsCts.rs}</td>
+                    <td class="total-cts-col" style="color: #b91c1c;">${returnTotalRsCts.cts}</td>
+                  </tr>`
+                : ""
+            }
             <tr class="grand-total-row">
               <td class="total-title-col" style="text-transform: uppercase;">Grand Total</td>
               <td class="total-rs-col">${netTotalRsCts.rs}</td>
               <td class="total-cts-col">${netTotalRsCts.cts}</td>
-            </tr>
-            <tr>
-              <td class="total-title-col">Paid Amount</td>
-              <td class="total-rs-col" style="color: #059669;">${paidAmountRsCts.rs}</td>
-              <td class="total-cts-col" style="color: #059669;">${paidAmountRsCts.cts}</td>
             </tr>
             <tr class="due-balance-row">
               <td class="total-title-col" style="text-transform: uppercase;">Due Balance</td>
@@ -1093,12 +1094,16 @@ export const generateInvoicePdf = async (
 export const printInvoice = async (
   doc: Sale | Order,
   options?: InvoicePdfOptions
-): Promise<void> => {
+): Promise<SafePrintResult> => {
   const html = generateInvoiceHtml(doc, options);
-  await Print.printAsync({
+  const isOrder = options?.isOrder ?? (!("invoiceNo" in doc) && "orderNo" in doc);
+  const docNo = "invoiceNo" in doc ? doc.invoiceNo : (doc as Order).orderNo || "Invoice";
+  return await safePrintHtml({
     html,
     width: 595,
-    height: 842
+    height: 842,
+    fallbackFilename: `JSP_${isOrder ? "Order" : "Invoice"}_${docNo}`,
+    fallbackDialogTitle: `Print JSP Distributors ${isOrder ? "Order" : "Invoice"} - ${docNo}`
   });
 };
 
@@ -1109,45 +1114,47 @@ export const shareInvoicePdf = async (
   doc: Sale | Order,
   options?: InvoicePdfOptions
 ): Promise<void> => {
-  let isAvailable = false;
-  try {
-    isAvailable = await Sharing.isAvailableAsync();
-  } catch (checkErr) {
-    console.warn("Sharing.isAvailableAsync check warning:", checkErr);
-    isAvailable = true;
-  }
-
-  if (!isAvailable) {
-    throw new Error(
-      "Sharing is not available on this device. You can preview the invoice or use Print to save as PDF."
-    );
-  }
-
-  const { uri } = await generateInvoicePdf(doc, options);
-  const isOrder = options?.isOrder ?? (!("invoiceNo" in doc) && "orderNo" in doc);
-  const docNo = "invoiceNo" in doc ? doc.invoiceNo : (doc as Order).orderNo || "Invoice";
-  const shareableUri = uri.startsWith("file://") ? uri : `file://${uri}`;
-
-  try {
-    await Sharing.shareAsync(shareableUri, {
-      mimeType: "application/pdf",
-      dialogTitle: `Share JSP Distributors ${isOrder ? "Order" : "Invoice"} - ${docNo}`,
-      UTI: "com.adobe.pdf"
-    });
-  } catch (shareErr: any) {
-    const errMsg = String(shareErr?.message || "").toLowerCase();
-    if (
-      errMsg.includes("canceled") ||
-      errMsg.includes("cancelled") ||
-      errMsg.includes("dismissed") ||
-      errMsg.includes("user did not share") ||
-      errMsg.includes("abort")
-    ) {
-      // User cancelled/dismissed share sheet; non-error state
-      return;
+  await runExclusivePrintTask(async () => {
+    let isAvailable = false;
+    try {
+      isAvailable = await Sharing.isAvailableAsync();
+    } catch (checkErr) {
+      console.warn("Sharing.isAvailableAsync check warning:", checkErr);
+      isAvailable = true;
     }
-    console.error("[Native PDF Share Failure]", shareErr);
-    throw shareErr;
-  }
+
+    if (!isAvailable) {
+      throw new Error(
+        "Sharing is not available on this device. You can preview the invoice or use Print to save as PDF."
+      );
+    }
+
+    const { uri } = await generateInvoicePdf(doc, options);
+    const isOrder = options?.isOrder ?? (!("invoiceNo" in doc) && "orderNo" in doc);
+    const docNo = "invoiceNo" in doc ? doc.invoiceNo : (doc as Order).orderNo || "Invoice";
+    const shareableUri = uri.startsWith("file://") ? uri : `file://${uri}`;
+
+    try {
+      await Sharing.shareAsync(shareableUri, {
+        mimeType: "application/pdf",
+        dialogTitle: `Share JSP Distributors ${isOrder ? "Order" : "Invoice"} - ${docNo}`,
+        UTI: "com.adobe.pdf"
+      });
+    } catch (shareErr: any) {
+      const errMsg = String(shareErr?.message || "").toLowerCase();
+      if (
+        errMsg.includes("canceled") ||
+        errMsg.includes("cancelled") ||
+        errMsg.includes("dismissed") ||
+        errMsg.includes("user did not share") ||
+        errMsg.includes("abort")
+      ) {
+        // User cancelled/dismissed share sheet; non-error state
+        return;
+      }
+      console.error("[Native PDF Share Failure]", shareErr);
+      throw shareErr;
+    }
+  });
 };
 

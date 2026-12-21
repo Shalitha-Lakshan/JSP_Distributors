@@ -141,9 +141,9 @@ const LoginPage = () => {
                 <input type="checkbox" className="h-4 w-4" />
                 Remember me
               </label>
-              <button className="text-sm font-semibold text-clay" type="button">
-                Forgot password?
-              </button>
+              <span className="text-xs font-medium text-ink/60 dark:text-slate-300">
+                Need a password reset? Contact Admin
+              </span>
             </div>
             {notice && (
               <div className="rounded-xl border border-leaf/30 bg-leaf/10 px-4 py-3 text-sm text-leaf">

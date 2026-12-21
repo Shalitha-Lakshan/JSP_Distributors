@@ -1,3 +1,4 @@
+const bcrypt = require("bcryptjs");
 const User = require("../models/User");
 
 const listPendingUsers = async (_req, res) => {
@@ -115,11 +116,33 @@ const updateRole = async (req, res) => {
   return res.json(safeUser);
 };
 
+const resetPassword = async (req, res) => {
+  const { newPassword } = req.body || {};
+
+  if (!newPassword || typeof newPassword !== "string" || newPassword.trim().length < 6) {
+    return res.status(400).json({ message: "Temporary password must be at least 6 characters." });
+  }
+
+  const user = await User.findById(req.params.id);
+  if (!user) {
+    return res.status(404).json({ message: "User not found" });
+  }
+
+  user.passwordHash = await bcrypt.hash(newPassword.trim(), 10);
+  await user.save();
+
+  return res.json({
+    message: `Password reset successfully for ${user.name}.`,
+    userId: user._id
+  });
+};
+
 module.exports = {
   listPendingUsers,
   listUsers,
   approveUser,
   rejectUser,
   updateStatus,
-  updateRole
+  updateRole,
+  resetPassword
 };

@@ -3,6 +3,20 @@ import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-nati
 import { AlertCircle, Calendar, Hash, Landmark, ShieldAlert } from "lucide-react-native";
 import { Input } from "../common/Input";
 import { BorderRadius, Colors, Spacing, Typography } from "../../theme/colors";
+import { getLocalDateString } from "../../utils/date";
+
+const QUICK_CHEQUE_DATES = [
+  { label: "Today", days: 0 },
+  { label: "+7 Days", days: 7 },
+  { label: "+14 Days", days: 14 },
+  { label: "+30 Days", days: 30 }
+];
+
+const getOffsetDateString = (days: number): string => {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return getLocalDateString(d);
+};
 
 const COMMON_BANKS = [
   "Commercial Bank",
@@ -61,7 +75,7 @@ export const ChequeDetailsForm: React.FC<ChequeDetailsFormProps> = ({
       {/* Bank Name */}
       <Input
         label="Bank & Branch Name"
-        placeholder="e.g. Commercial Bank - Matara"
+        placeholder="e.g. Bank of Ceylon - Padaviya"
         value={bankName}
         onChangeText={onChangeBankName}
         error={bankNameError}
@@ -117,6 +131,34 @@ export const ChequeDetailsForm: React.FC<ChequeDetailsFormProps> = ({
         style={{ marginBottom: 0 }}
       />
 
+      {/* Quick Post-Dated Cheque Date Pills */}
+      <View style={styles.datePillsWrapper}>
+        <Text style={styles.pillsLabel}>Quick Due Date:</Text>
+        <View style={styles.datePillsRow}>
+          {QUICK_CHEQUE_DATES.map((opt) => {
+            const targetDate = getOffsetDateString(opt.days);
+            const isSelected = chequeDate === targetDate;
+            return (
+              <TouchableOpacity
+                key={opt.label}
+                style={[styles.bankPill, isSelected && styles.bankPillSelected]}
+                onPress={() => onChangeChequeDate(targetDate)}
+                disabled={disabled}
+                activeOpacity={0.7}
+              >
+                <Text
+                  style={[styles.bankPillText, isSelected && styles.bankPillTextSelected]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.2}
+                >
+                  {opt.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </View>
+
       {/* Clearing Policy Notice */}
       <View style={styles.policyNotice}>
         <ShieldAlert size={16} color={Colors.warning} style={{ marginRight: 6 }} />
@@ -148,6 +190,15 @@ const styles = StyleSheet.create({
   bankPillsWrapper: {
     marginBottom: Spacing.base,
     marginTop: -Spacing.xs
+  },
+  datePillsWrapper: {
+    marginBottom: Spacing.sm,
+    marginTop: Spacing.xs
+  },
+  datePillsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6
   },
   pillsLabel: {
     fontSize: 10,

@@ -1,25 +1,27 @@
-import React from "react";
+import React, { useState } from "react";
 import {
+  ActivityIndicator,
+  Alert,
   Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View
 } from "react-native";
 import {
-  Banknote,
   CheckCircle2,
   FileText,
-  Landmark,
+  Printer,
   Receipt,
-  Truck,
-  X
+  Share2
 } from "lucide-react-native";
 import { Payment } from "../../types";
 import { Badge } from "../common/Badge";
 import { Button } from "../common/Button";
 import { formatDateTimeLK, formatLKR } from "../../utils/formatters";
+import { printThermalPayment, sharePaymentReceiptPdf } from "../../utils/thermalPrint";
+import { isPrintInProgress, isUserCancelledError } from "../../utils/printManager";
 import { useResponsive } from "../../hooks/useResponsive";
 import { BorderRadius, Colors, Spacing, Typography } from "../../theme/colors";
 
@@ -35,8 +37,36 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
   onClose
 }) => {
   const { modalMaxWidth } = useResponsive();
+  const [isPrinting, setIsPrinting] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
 
   if (!visible || !payment) return null;
+
+  const handlePrintThermal = async () => {
+    if (isPrinting || isSharing || isPrintInProgress()) return;
+    try {
+      setIsPrinting(true);
+      await printThermalPayment(payment);
+    } catch (err: any) {
+      if (isUserCancelledError(err)) return;
+      Alert.alert("Print Notice", err?.message || "Failed to print 80mm payment receipt.");
+    } finally {
+      setIsPrinting(false);
+    }
+  };
+
+  const handleSharePdf = async () => {
+    if (isPrinting || isSharing || isPrintInProgress()) return;
+    try {
+      setIsSharing(true);
+      await sharePaymentReceiptPdf(payment);
+    } catch (err: any) {
+      if (isUserCancelledError(err)) return;
+      Alert.alert("Share Notice", err?.message || "Failed to share payment receipt PDF.");
+    } finally {
+      setIsSharing(false);
+    }
+  };
 
   const isCheque = payment.paymentMethod === "cheque";
   const customerName =
@@ -213,14 +243,55 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
             ) : null}
           </ScrollView>
 
-          {/* Action Button */}
+          {/* Action Buttons */}
           <View style={styles.modalFooter}>
-            <Button
-              title="Done & Close Receipt"
-              variant="primary"
-              onPress={onClose}
-              style={{ width: "100%" }}
-            />
+            <TouchableOpacity
+              onPress={handlePrintThermal}
+              disabled={isPrinting || isSharing}
+              style={[styles.thermalPrintBtn, (isPrinting || isSharing) && { opacity: 0.65 }]}
+              accessibilityRole="button"
+              accessibilityLabel="Print 80mm Receipt"
+            >
+              {isPrinting ? (
+                <ActivityIndicator size="small" color="#ffffff" />
+              ) : (
+                <>
+                  <Printer size={17} color="#ffffff" style={{ marginRight: 6 }} />
+                  <Text style={styles.thermalPrintBtnText} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+                    Print 80mm Receipt
+                  </Text>
+                </>
+              )}
+            </TouchableOpacity>
+
+            <View style={styles.secondaryFooterRow}>
+              <TouchableOpacity
+                onPress={handleSharePdf}
+                disabled={isPrinting || isSharing}
+                style={[styles.sharePdfBtn, (isPrinting || isSharing) && { opacity: 0.65 }]}
+                accessibilityRole="button"
+                accessibilityLabel="Share PDF or WhatsApp"
+              >
+                {isSharing ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <>
+                    <Share2 size={15} color="#ffffff" style={{ marginRight: 5 }} />
+                    <Text style={styles.sharePdfBtnText} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+                      Share PDF / WhatsApp
+                    </Text>
+                  </>
+                )}
+              </TouchableOpacity>
+
+              <Button
+                title="Close"
+                variant="secondary"
+                size="sm"
+                onPress={onClose}
+                style={{ flex: 0.6 }}
+              />
+            </View>
           </View>
         </View>
       </View>
@@ -419,7 +490,43 @@ const styles = StyleSheet.create({
   modalFooter: {
     borderTopWidth: 1,
     borderTopColor: Colors.slatewash,
-    paddingTop: Spacing.sm
+    paddingTop: Spacing.sm,
+    gap: Spacing.xs
+  },
+  thermalPrintBtn: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: Colors.leaf,
+    paddingVertical: 11,
+    paddingHorizontal: Spacing.md,
+    borderRadius: BorderRadius.md
+  },
+  thermalPrintBtnText: {
+    fontSize: Typography.sm,
+    fontWeight: "800",
+    color: "#ffffff"
+  },
+  secondaryFooterRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.xs
+  },
+  sharePdfBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: Colors.clay,
+    paddingVertical: 9,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: BorderRadius.md
+  },
+  sharePdfBtnText: {
+    fontSize: Typography.xs,
+    fontWeight: "800",
+    color: "#ffffff"
   }
 });
 

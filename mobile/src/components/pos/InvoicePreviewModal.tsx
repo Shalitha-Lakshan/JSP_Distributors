@@ -15,10 +15,11 @@ import { Printer, Share2, X } from "lucide-react-native";
 import { Order, Sale } from "../../types";
 import {
   COMPANY_DETAILS,
-  printInvoice,
   shareInvoicePdf,
   splitRsCts
 } from "../../services/invoicePdf";
+import { printThermalInvoice } from "../../utils/thermalPrint";
+import { isPrintInProgress, isUserCancelledError } from "../../utils/printManager";
 import { useResponsive } from "../../hooks/useResponsive";
 import { BorderRadius, Colors, Spacing, Typography, useAppTheme } from "../../theme/colors";
 
@@ -120,10 +121,8 @@ export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({
 
   const orderTotalRsCts = splitRsCts(orderTotal);
   const discountRsCts = splitRsCts(discountVal);
-  const grossAfterDiscountRsCts = splitRsCts(grossAfterDiscount);
   const returnTotalRsCts = splitRsCts(returnTotalVal);
   const netTotalRsCts = splitRsCts(netTotalVal);
-  const paidAmountRsCts = splitRsCts(paidAmountVal);
   const dueAmountRsCts = splitRsCts(dueAmountVal);
 
   const formattedDate = doc.createdAt
@@ -131,33 +130,29 @@ export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({
     : new Date().toLocaleDateString("en-GB");
 
   const handlePrint = async () => {
+    if (isPrinting || isSharing || isPrintInProgress()) return;
     try {
       setIsPrinting(true);
-      await printInvoice(doc, { isOrder });
+      await printThermalInvoice(doc, { isOrder, batches });
     } catch (err: any) {
-      Alert.alert("Print Error", err?.message || "Failed to initiate native printing.");
+      if (isUserCancelledError(err)) return;
+      Alert.alert("Print Notice", err?.message || "Failed to initiate 80mm thermal printing.");
     } finally {
       setIsPrinting(false);
     }
   };
 
   const handleShare = async () => {
+    if (isPrinting || isSharing || isPrintInProgress()) return;
     try {
       setIsSharing(true);
-      await shareInvoicePdf(doc, { isOrder });
+      await shareInvoicePdf(doc, { isOrder, batches });
     } catch (err: any) {
-      const msg = String(err?.message || "").toLowerCase();
-      if (
-        msg.includes("canceled") ||
-        msg.includes("cancelled") ||
-        msg.includes("dismissed") ||
-        msg.includes("user did not share") ||
-        msg.includes("abort")
-      ) {
+      if (isUserCancelledError(err)) {
         return;
       }
       console.error("[Share PDF Failed in Preview Modal]", err);
-      Alert.alert("Share Error", err?.message || "Failed to share PDF.");
+      Alert.alert("Share Notice", err?.message || "Failed to share PDF.");
     } finally {
       setIsSharing(false);
     }
@@ -183,15 +178,21 @@ export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({
             <TouchableOpacity
               onPress={handlePrint}
               disabled={isPrinting || isSharing}
-              style={[styles.topActionBtn, styles.printBtn]}
-              accessibilityLabel="Print Invoice"
+              style={[
+                styles.topActionBtn,
+                styles.printBtn,
+                (isPrinting || isSharing) && { opacity: 0.65 }
+              ]}
+              accessibilityLabel="Print 80mm Receipt"
             >
               {isPrinting ? (
                 <ActivityIndicator size="small" color="#ffffff" />
               ) : (
                 <>
-                  <Printer size={16} color="#ffffff" style={{ marginRight: 4 }} />
-                  <Text style={styles.actionBtnText}>Print</Text>
+                  <Printer size={15} color="#ffffff" style={{ marginRight: 4 }} />
+                  <Text style={styles.actionBtnText} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+                    Print 80mm
+                  </Text>
                 </>
               )}
             </TouchableOpacity>
@@ -199,15 +200,21 @@ export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({
             <TouchableOpacity
               onPress={handleShare}
               disabled={isPrinting || isSharing}
-              style={[styles.topActionBtn, styles.shareBtn]}
+              style={[
+                styles.topActionBtn,
+                styles.shareBtn,
+                (isPrinting || isSharing) && { opacity: 0.65 }
+              ]}
               accessibilityLabel="Share Invoice PDF"
             >
               {isSharing ? (
                 <ActivityIndicator size="small" color="#ffffff" />
               ) : (
                 <>
-                  <Share2 size={16} color="#ffffff" style={{ marginRight: 4 }} />
-                  <Text style={styles.actionBtnText}>Share</Text>
+                  <Share2 size={15} color="#ffffff" style={{ marginRight: 4 }} />
+                  <Text style={styles.actionBtnText} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+                    Share PDF
+                  </Text>
                 </>
               )}
             </TouchableOpacity>
@@ -578,37 +585,33 @@ export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({
                 )}
               </View>
 
-              {/* Totals Side */}
+              {/* Totals Side (Simplified) */}
               <View style={styles.totalsCol}>
                 <View style={styles.totalsRow}>
                   <Text style={styles.totalsLabel}>Total</Text>
                   <Text style={styles.totalsVal}>{orderTotalRsCts.rs}.{orderTotalRsCts.cts}</Text>
                 </View>
-                <View style={styles.totalsRow}>
-                  <Text style={styles.totalsLabel}>Less Discount{discountPercentVal > 0 ? ` (${discountPercentVal}%)` : ""}</Text>
-                  <Text style={[styles.totalsVal, { color: Colors.danger }]}>
-                    {discountRsCts.rs}.{discountRsCts.cts}
-                  </Text>
-                </View>
-                <View style={styles.totalsRow}>
-                  <Text style={styles.totalsLabel}>Gross Total</Text>
-                  <Text style={styles.totalsVal}>{grossAfterDiscountRsCts.rs}.{grossAfterDiscountRsCts.cts}</Text>
-                </View>
-                <View style={styles.totalsRow}>
-                  <Text style={styles.totalsLabel}>Market Returns</Text>
-                  <Text style={[styles.totalsVal, { color: Colors.danger }]}>
-                    {returnTotalRsCts.rs}.{returnTotalRsCts.cts}
-                  </Text>
-                </View>
+                {discountVal > 0 && (
+                  <View style={styles.totalsRow}>
+                    <Text style={styles.totalsLabel}>
+                      Less Discount{discountPercentVal > 0 ? ` (${discountPercentVal}%)` : ""}
+                    </Text>
+                    <Text style={[styles.totalsVal, { color: Colors.danger }]}>
+                      {discountRsCts.rs}.{discountRsCts.cts}
+                    </Text>
+                  </View>
+                )}
+                {returnTotalVal > 0 && (
+                  <View style={styles.totalsRow}>
+                    <Text style={styles.totalsLabel}>Market Returns</Text>
+                    <Text style={[styles.totalsVal, { color: Colors.danger }]}>
+                      {returnTotalRsCts.rs}.{returnTotalRsCts.cts}
+                    </Text>
+                  </View>
+                )}
                 <View style={[styles.totalsRow, styles.grandTotalRow]}>
                   <Text style={styles.grandTotalLabel}>GRAND TOTAL</Text>
                   <Text style={styles.grandTotalVal}>{netTotalRsCts.rs}.{netTotalRsCts.cts}</Text>
-                </View>
-                <View style={styles.totalsRow}>
-                  <Text style={styles.totalsLabel}>Paid Amount</Text>
-                  <Text style={[styles.totalsVal, { color: Colors.success }]}>
-                    {paidAmountRsCts.rs}.{paidAmountRsCts.cts}
-                  </Text>
                 </View>
                 <View style={[styles.totalsRow, styles.dueRow, { borderBottomWidth: 0 }]}>
                   <Text style={styles.dueLabel}>DUE BALANCE</Text>

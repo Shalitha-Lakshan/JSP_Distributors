@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   AlertTriangle,
@@ -72,6 +73,7 @@ type FilterTab = "all" | "ready_to_sync" | "needs_review" | "synced";
 
 export default function OfflineOrdersScreen() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const user = useAuthStore((state) => state.user);
   const { activeTrip } = useTripStore();
   const { loadDraftIntoCart } = useCartStore();
@@ -90,6 +92,7 @@ export default function OfflineOrdersScreen() {
   const [reviewResult, setReviewResult] = useState<ReviewValidationResult | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [isReassigningTrip, setIsReassigningTrip] = useState(false);
 
   // Receipt Modal State for synced drafts
   const [viewReceiptOrder, setViewReceiptOrder] = useState<Order | null>(null);
@@ -212,6 +215,46 @@ export default function OfflineOrdersScreen() {
     }
   };
 
+  const handleReassignToCurrentTrip = async () => {
+    if (!selectedDraftForReview || !reviewResult?.currentTrip || !user?.id || isReassigningTrip) {
+      return;
+    }
+
+    setIsReassigningTrip(true);
+    setReviewError(null);
+    try {
+      const targetTrip = reviewResult.currentTrip;
+      const updatedReview = await offlineOrderSyncService.reassignDraftToCurrentTrip(
+        user.id,
+        selectedDraftForReview.id,
+        {
+          id: targetTrip.id,
+          tripNo: targetTrip.tripNo,
+          route: targetTrip.route
+        }
+      );
+      setSelectedDraftForReview((prev) =>
+        prev
+          ? {
+              ...prev,
+              tripId: targetTrip.id,
+              tripNo: targetTrip.tripNo,
+              tripRoute: targetTrip.route
+            }
+          : prev
+      );
+      setReviewResult(updatedReview);
+      await loadDrafts();
+    } catch (err: any) {
+      Alert.alert(
+        "Reassign Failed",
+        err?.message || "Could not move draft to the current active trip."
+      );
+    } finally {
+      setIsReassigningTrip(false);
+    }
+  };
+
   const handleConfirmSync = async () => {
     if (!selectedDraftForReview || !user?.id) return;
     if (isSyncing) return;
@@ -220,6 +263,12 @@ export default function OfflineOrdersScreen() {
     try {
       const res = await offlineOrderSyncService.syncDraft(user.id, selectedDraftForReview.id);
       if (res.success && res.order) {
+        queryClient.invalidateQueries({ queryKey: ["orders"] });
+        queryClient.invalidateQueries({ queryKey: ["active-trip"] });
+        queryClient.invalidateQueries({ queryKey: ["active-trip-returns"] });
+        queryClient.invalidateQueries({ queryKey: ["returns"] });
+        queryClient.invalidateQueries({ queryKey: ["products"] });
+        queryClient.invalidateQueries({ queryKey: ["customers"] });
         Alert.alert(
           "Order Synchronized Successfully!",
           `Central Server Order No: ${res.order.orderNo}\n\nWarehouse stock has been reserved for route fulfillment.`,
@@ -743,6 +792,16 @@ export default function OfflineOrdersScreen() {
                       {formatLKR(reviewResult.recalculatedSubtotal)}
                     </Text>
                   </View>
+                  {(reviewResult.recalculatedReturnTotal || 0) > 0 && (
+                    <View style={styles.summaryRow}>
+                      <Text style={[styles.summaryLabel, { color: Colors.clay }]}>
+                        Market Returns ({selectedDraftForReview?.proposedReturns?.length || 0})
+                      </Text>
+                      <Text style={[styles.summaryValue, { color: Colors.clay }]}>
+                        -{formatLKR(reviewResult.recalculatedReturnTotal)}
+                      </Text>
+                    </View>
+                  )}
                   {reviewResult.recalculatedDiscount > 0 && (
                     <View style={styles.summaryRow}>
                       <Text style={[styles.summaryLabel, { color: Colors.danger }]}>
@@ -789,18 +848,41 @@ export default function OfflineOrdersScreen() {
                 {/* Bottom Action inside modal */}
                 <View style={styles.modalBottomActions}>
                   {!reviewResult.canSync ? (
-                    <Button
-                      title="Edit Draft in Cart"
-                      variant="primary"
-                      size="lg"
-                      onPress={() => {
-                        setReviewModalVisible(false);
-                        if (selectedDraftForReview) {
-                          handleEditDraft(selectedDraftForReview);
+                    <View style={{ width: "100%", gap: Spacing.sm }}>
+                      {reviewResult.conflicts.some((c) => c.type === "trip_inactive") &&
+                        reviewResult.currentTrip && (
+                          <Button
+                            title={
+                              isReassigningTrip
+                                ? "Moving Draft to Active Trip..."
+                                : `Move to Current Active Trip (${reviewResult.currentTrip.tripNo})`
+                            }
+                            variant="primary"
+                            size="lg"
+                            disabled={isReassigningTrip}
+                            onPress={handleReassignToCurrentTrip}
+                            style={{ width: "100%" }}
+                          />
+                        )}
+                      <Button
+                        title="Edit Draft in Cart"
+                        variant={
+                          reviewResult.conflicts.some((c) => c.type === "trip_inactive") &&
+                          reviewResult.currentTrip
+                            ? "secondary"
+                            : "primary"
                         }
-                      }}
-                      style={{ width: "100%" }}
-                    />
+                        size="lg"
+                        disabled={isReassigningTrip}
+                        onPress={() => {
+                          setReviewModalVisible(false);
+                          if (selectedDraftForReview) {
+                            handleEditDraft(selectedDraftForReview);
+                          }
+                        }}
+                        style={{ width: "100%" }}
+                      />
+                    </View>
                   ) : (
                     <Button
                       title={

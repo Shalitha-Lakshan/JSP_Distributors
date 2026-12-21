@@ -212,7 +212,9 @@ const ProductsPage = () => {
       <div className="rounded-2xl bg-white/80 p-6 shadow border-l-4 border-ink flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-ink">Products & Inventory</h1>
-          <p className="text-sm text-ink/60 mt-0.5">Manage catalog items, pricing, reorder thresholds, and search tags.</p>
+          <p className="text-sm text-ink/60 mt-0.5">
+            Manage catalog items, pricing, reorder thresholds, and search tags (භාණ්ඩ නාමාවලිය සහ මිල කළමනාකරණය).
+          </p>
         </div>
         {canEdit && (
           <button

@@ -13,6 +13,10 @@ export interface CreateDraftInput {
   customer: Customer;
   activeTrip: TripSession;
   discountPercent?: number;
+  paymentMethod?: string;
+  chequeBank?: string;
+  chequeNo?: string;
+  chequeDate?: string;
   user: User;
   existingDraftId?: string; // If editing an existing draft
   existingIdempotencyKey?: string; // Preserve stable key unless items changed
@@ -50,11 +54,15 @@ export const offlineOrderService = {
 
     const now = new Date().toISOString();
     const draftId = input.existingDraftId || generateLocalDraftId();
-    const draftNo = generateDraftDisplayNo();
+    const existingDraft = input.existingDraftId
+      ? await offlineOrdersRepository.getDraftById(user.id, input.existingDraftId)
+      : null;
+    const draftNo = existingDraft?.draftNo || generateDraftDisplayNo();
+    const createdAt = existingDraft?.createdAt || now;
 
     // Preserve stable idempotency key across draft updates/retries, or generate one if new
     const idempotencyKey =
-      input.existingIdempotencyKey || generateIdempotencyKey("ORD");
+      input.existingIdempotencyKey || existingDraft?.idempotencyKey || generateIdempotencyKey("ORD");
 
     // Calculate estimated totals including proposed market returns
     const estimatedSubtotal = items.reduce((sum, item) => sum + item.lineTotal, 0);
@@ -101,9 +109,13 @@ export const offlineOrderService = {
       estimatedSubtotal,
       estimatedDiscount,
       estimatedTotal,
+      paymentMethod: input.paymentMethod,
+      chequeBank: input.chequeBank,
+      chequeNo: input.chequeNo,
+      chequeDate: input.chequeDate,
       syncStatus: "ready_to_sync",
       idempotencyKey,
-      createdAt: now,
+      createdAt,
       updatedAt: now
     };
 

@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import api from "../api/client";
+import { getLocalDateString } from "../utils/date";
+
+const getDaysAgoDateString = (days) => {
+  const d = new Date();
+  d.setDate(d.getDate() - days);
+  return getLocalDateString(d);
+};
 
 const formatCurrency = (value) => `Rs. ${Number(value || 0).toLocaleString("en-LK")}`;
 const formatDate = (value) => (value ? new Date(value).toLocaleDateString("en-LK") : "-");
@@ -98,6 +105,15 @@ const SalesHistoryPage = () => {
   const [returnSuggestions, setReturnSuggestions] = useState([]);
   const [paymentMethod, setPaymentMethod] = useState("cash");
   const [paidAmount, setPaidAmount] = useState(0);
+  const [chequeBank, setChequeBank] = useState("");
+  const [chequeNo, setChequeNo] = useState("");
+  const [chequeDate, setChequeDate] = useState(() => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const d = String(now.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  });
   const [discountPercent, setDiscountPercent] = useState(0);
   const [saving, setSaving] = useState(false);
   const [successNotice, setSuccessNotice] = useState("");
@@ -112,8 +128,9 @@ const SalesHistoryPage = () => {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [paymentFilter, setPaymentFilter] = useState("all");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
+  const [startDate, setStartDate] = useState(() => getDaysAgoDateString(30));
+  const [endDate, setEndDate] = useState(() => getLocalDateString());
+  const [showAllTime, setShowAllTime] = useState(false);
 
   // ── End-of-Month Cleanup state ────────────────────────────────────────
   // States: 'idle' | 'confirm' | 'working' | 'done' | 'error'
@@ -212,9 +229,15 @@ const SalesHistoryPage = () => {
     setLoading(true);
     setError("");
     try {
+      const params = {};
+      if (role === "rep") params.mine = "true";
+      if (!showAllTime) {
+        if (startDate) params.from = startDate;
+        if (endDate) params.to = endDate;
+      }
       const { data } = await api.get("/api/orders", {
         headers: authHeader,
-        params: role === "rep" ? { mine: "true" } : undefined
+        params: Object.keys(params).length > 0 ? params : undefined
       });
       setOrders(data || []);
     } catch (err) {
@@ -226,7 +249,7 @@ const SalesHistoryPage = () => {
 
   useEffect(() => {
     loadOrders();
-  }, [role]);
+  }, [role, startDate, endDate, showAllTime]);
 
   const filteredOrders = useMemo(() => {
     return orders.filter((order) => {
@@ -287,7 +310,7 @@ const SalesHistoryPage = () => {
   const grouped = useMemo(() => {
     const map = new Map();
     filteredOrders.forEach((order) => {
-      const dateKey = new Date(order.createdAt).toISOString().slice(0, 10);
+      const dateKey = getLocalDateString(order.createdAt);
       if (!map.has(dateKey)) {
         map.set(dateKey, []);
       }
@@ -381,19 +404,72 @@ const SalesHistoryPage = () => {
   const openDeliver = (order) => {
     setSelectedOrder(order);
     setMode("deliver");
-    setDeliveryItems(order.items.map((item) => ({
-      productId: item.productId?._id || item.productId,
-      itemCode: item.itemCode,
-      itemName: item.itemName,
-      quantity: item.quantity,
-      unitPrice: item.unitPrice,
-      lineTotal: item.lineTotal
-    })));
+    setError("");
+    setDeliveryItems(
+      (order.items || []).map((item) => ({
+        productId: item.productId?._id || item.productId,
+        itemCode: item.itemCode,
+        itemName: item.itemName,
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        lineTotal: item.lineTotal,
+        usedBatches: item.usedBatches || []
+      }))
+    );
+
+    // Preserve pre-booked returns and discount percentage on open
+    const existingReturns = (order.returns?.length ? order.returns : order.returnItems) || [];
+    setReturns(
+      existingReturns.map((r) => ({
+        productId: r.productId?._id || r.productId,
+        itemCode: r.itemCode,
+        itemName: r.itemName,
+        quantity: r.quantity,
+        returnPrice: r.returnPrice,
+        returnTotal: r.returnTotal || r.quantity * r.returnPrice,
+        condition: r.condition || "expired",
+        originalInvoiceNo: r.originalInvoiceNo || "",
+        reason: r.reason || "",
+        returnId: r.returnId,
+        collectionStatus: "collected"
+      }))
+    );
+    setHasReturns(existingReturns.length > 0);
+
+    const grossTotal = Number(order.orderTotal || 0);
+    const retTotal = existingReturns.reduce(
+      (sum, r) => sum + Number(r.returnTotal || r.quantity * r.returnPrice || 0),
+      0
+    );
+    const baseForDisc = Math.max(grossTotal - retTotal, 0);
+    const initialDiscPct =
+      typeof order.discountPercent === "number" && order.discountPercent > 0
+        ? order.discountPercent
+        : baseForDisc > 0 && Number(order.discount || 0) > 0
+        ? Math.round((Number(order.discount) / baseForDisc) * 100 * 10) / 10
+        : 0;
+    setDiscountPercent(initialDiscPct);
+
+    const initialMethod =
+      order.paymentMethod && order.paymentMethod !== "not_collected"
+        ? order.paymentMethod
+        : "cash";
     if (!order.customer) {
-      setPaymentMethod("cash");
-      setPaidAmount(order.orderTotal || 0);
+      setPaymentMethod(initialMethod === "cheque" ? "cheque" : "cash");
+      setPaidAmount(Number(order.netTotal ?? order.orderTotal ?? 0));
+    } else {
+      setPaymentMethod(initialMethod);
+      setPaidAmount(
+        initialMethod === "credit" ? 0 : Number(order.netTotal ?? order.orderTotal ?? 0)
+      );
     }
-    setDiscountPercent(0);
+
+    setChequeBank(order.chequeBank || order.bankName || "");
+    setChequeNo(order.chequeNo || "");
+    const localToday = getLocalDateString();
+    setChequeDate(
+      order.chequeDate ? getLocalDateString(order.chequeDate) : localToday
+    );
   };
 
   const updateEditQty = async (index, nextQty) => {
@@ -789,26 +865,35 @@ const SalesHistoryPage = () => {
     const grossTotal = Number(order.orderTotal || 0);
     const returnTotal = Number(order.returnTotal || 0);
     const discountTotal = Number(order.discount || 0);
-    const grossAfterDiscount = Math.max(grossTotal - discountTotal, 0);
-    const netTotal = Math.max(grossAfterDiscount - returnTotal, 0);
-    const paidTotal = Number(order.paidAmount || 0);
-    const dueTotal = Math.max(netTotal - paidTotal, 0);
+    const netTotal =
+      order.netTotal !== undefined && order.netTotal !== null
+        ? Number(order.netTotal)
+        : Math.max(grossTotal - returnTotal - discountTotal, 0);
+    const dueTotal =
+      order.dueAmount !== undefined && order.dueAmount !== null
+        ? Number(order.dueAmount)
+        : Math.max(netTotal - Number(order.paidAmount || 0), 0);
 
-    const discountPercentVal = grossTotal > 0 ? Math.round((discountTotal / grossTotal) * 100) : 0;
+    const discountBase = Math.max(grossTotal - returnTotal, 0);
+    const discountPercentVal =
+      typeof order.discountPercent === "number" && order.discountPercent > 0
+        ? order.discountPercent
+        : discountBase > 0 && discountTotal > 0
+        ? Math.round((discountTotal / discountBase) * 100 * 10) / 10
+        : 0;
 
     const getRsCts = (val) => {
-      const rs = Math.floor(val || 0);
-      const ctsVal = Math.round(((val || 0) - rs) * 100);
+      const totalCents = Math.round(Number(val || 0) * 100);
+      const rs = Math.floor(totalCents / 100);
+      const ctsVal = Math.abs(totalCents % 100);
       const cts = String(ctsVal).padStart(2, "0");
       return { rs: rs.toLocaleString("en-LK"), cts };
     };
 
     const grossTotalRsCts = getRsCts(grossTotal);
     const discountTotalRsCts = getRsCts(discountTotal);
-    const grossAfterDiscountRsCts = getRsCts(grossAfterDiscount);
     const returnTotalRsCts = getRsCts(returnTotal);
     const netTotalRsCts = getRsCts(netTotal);
-    const paidTotalRsCts = getRsCts(paidTotal);
     const dueTotalRsCts = getRsCts(dueTotal);
 
     const printRows = [];
@@ -838,7 +923,7 @@ const SalesHistoryPage = () => {
       return `
         <tr>
           <td style="padding: 6px 8px; border: 1px solid #000; font-weight: bold; color: #000;">
-            ${row.itemName || "-"}
+            ${escapeHtml(row.itemName || "-")}
           </td>
           <td style="padding: 6px 8px; border: 1px solid #000; text-align: right; font-family: monospace; font-weight: bold;">
             ${rate.rs}
@@ -931,7 +1016,7 @@ const SalesHistoryPage = () => {
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Order ${order.orderNo}</title>
+          <title>${escapeHtml(printTitle)} ${primaryDocNo}</title>
           <style>
             * { box-sizing: border-box; }
             body {
@@ -1108,8 +1193,8 @@ const SalesHistoryPage = () => {
                   <div class="meta-value">${routeLabel}</div>
                 </div>
                 <div class="meta-row">
-                  <div class="meta-label">Distributor</div>
-                  <div class="meta-value">JSP DISTRIBUTORS</div>
+                  <div class="meta-label">Rep</div>
+                  <div class="meta-value">${escapeHtml(order.cashier?.name || "Field Sales Rep")}</div>
                 </div>
               </div>
             </div>
@@ -1240,7 +1325,7 @@ const SalesHistoryPage = () => {
                 </div>
               </div>
 
-              <!-- Right Side: Totals -->
+              <!-- Right Side: Simplified Totals -->
               <div style="width: 50%;">
                 <table style="width: 100%; border-collapse: collapse; height: 100%; font-size: 11px;">
                   <tbody>
@@ -1249,38 +1334,30 @@ const SalesHistoryPage = () => {
                       <td style="width: 26%; padding: 5px 8px; text-align: right; font-family: monospace; font-weight: bold; border-right: 1px solid #000;">${grossTotalRsCts.rs}</td>
                       <td style="width: 14%; padding: 5px 8px; text-align: center; font-family: monospace; font-weight: bold;">${grossTotalRsCts.cts}</td>
                     </tr>
+                    ${discountTotal > 0 ? `
                     <tr style="border-bottom: 1px solid #000;">
-                      <td style="width: 60%; padding: 5px 8px; font-weight: bold; color: #475569; border-right: 1px solid #000; background-color: #f8fafc;">Less Discount: ${discountPercentVal}%</td>
+                      <td style="width: 60%; padding: 5px 8px; font-weight: bold; color: #475569; border-right: 1px solid #000; background-color: #f8fafc;">Less Discount${discountPercentVal > 0 ? ` (${discountPercentVal}%)` : ""}</td>
                       <td style="width: 26%; padding: 5px 8px; text-align: right; font-family: monospace; font-weight: bold; border-right: 1px solid #000; color: #b91c1c;">${discountTotalRsCts.rs}</td>
                       <td style="width: 14%; padding: 5px 8px; text-align: center; font-family: monospace; font-weight: bold; color: #b91c1c;">${discountTotalRsCts.cts}</td>
                     </tr>
-                    <tr style="border-bottom: 1px solid #000;">
-                      <td style="width: 60%; padding: 5px 8px; font-weight: bold; color: #475569; border-right: 1px solid #000; background-color: #f8fafc;">Gross Total</td>
-                      <td style="width: 26%; padding: 5px 8px; text-align: right; font-family: monospace; font-weight: bold; border-right: 1px solid #000;">${grossAfterDiscountRsCts.rs}</td>
-                      <td style="width: 14%; padding: 5px 8px; text-align: center; font-family: monospace; font-weight: bold;">${grossAfterDiscountRsCts.cts}</td>
-                    </tr>
+                    ` : ""}
+                    ${returnTotal > 0 ? `
                     <tr style="border-bottom: 1px solid #000;">
                       <td style="width: 60%; padding: 5px 8px; font-weight: bold; color: #475569; border-right: 1px solid #000; background-color: #f8fafc;">Market Returns</td>
                       <td style="width: 26%; padding: 5px 8px; text-align: right; font-family: monospace; font-weight: bold; border-right: 1px solid #000; color: #b91c1c;">${returnTotalRsCts.rs}</td>
                       <td style="width: 14%; padding: 5px 8px; text-align: center; font-family: monospace; font-weight: bold; color: #b91c1c;">${returnTotalRsCts.cts}</td>
                     </tr>
-                    <tr style="background-color: #f1f5f9; ${order.orderStatus === "delivered" ? "border-bottom: 1px solid #000;" : ""}">
+                    ` : ""}
+                    <tr style="background-color: #f1f5f9; border-bottom: 1px solid #000;">
                       <td style="width: 60%; padding: 6px 8px; font-weight: 800; color: #0c4a6e; border-right: 1px solid #000; text-transform: uppercase;">Grand Total</td>
                       <td style="width: 26%; padding: 6px 8px; text-align: right; font-family: monospace; font-weight: 900; border-right: 1px solid #000; color: #0c4a6e; font-size: 12px;">${netTotalRsCts.rs}</td>
                       <td style="width: 14%; padding: 6px 8px; text-align: center; font-family: monospace; font-weight: 900; color: #0c4a6e; font-size: 12px;">${netTotalRsCts.cts}</td>
-                    </tr>
-                    ${order.orderStatus === "delivered" ? `
-                    <tr style="border-bottom: 1px solid #000;">
-                      <td style="width: 60%; padding: 5px 8px; font-weight: bold; color: #475569; border-right: 1px solid #000; background-color: #f8fafc;">Paid Amount</td>
-                      <td style="width: 26%; padding: 5px 8px; text-align: right; font-family: monospace; font-weight: bold; border-right: 1px solid #000;">${paidTotalRsCts.rs}</td>
-                      <td style="width: 14%; padding: 5px 8px; text-align: center; font-family: monospace; font-weight: bold;">${paidTotalRsCts.cts}</td>
                     </tr>
                     <tr style="background-color: #fef2f2;">
                       <td style="width: 60%; padding: 6px 8px; font-weight: 800; color: #b91c1c; border-right: 1px solid #000; text-transform: uppercase;">Due Balance</td>
                       <td style="width: 26%; padding: 6px 8px; text-align: right; font-family: monospace; font-weight: 900; border-right: 1px solid #000; color: #b91c1c; font-size: 12px;">${dueTotalRsCts.rs}</td>
                       <td style="width: 14%; padding: 6px 8px; text-align: center; font-family: monospace; font-weight: 900; color: #b91c1c; font-size: 12px;">${dueTotalRsCts.cts}</td>
                     </tr>
-                    ` : ""}
                   </tbody>
                 </table>
               </div>
@@ -1378,21 +1455,47 @@ const SalesHistoryPage = () => {
       return;
     }
 
+    if (paymentMethod === "cheque") {
+      if (!chequeBank.trim()) {
+        setError("Bank name is required for cheque deliveries.");
+        return;
+      }
+      if (!chequeNo.trim()) {
+        setError("Cheque number is required for cheque deliveries.");
+        return;
+      }
+      if (!chequeDate) {
+        setError("Cheque date is required for cheque deliveries.");
+        return;
+      }
+    }
+
     setSaving(true);
     try {
+      const payload = {
+        items: deliveryItems.map((item) => ({
+          productId: item.productId,
+          quantity: item.quantity,
+          usedBatches: item.usedBatches || []
+        })),
+        returns: hasReturns
+          ? returns.map((r) => ({ ...r, collectionStatus: "collected" }))
+          : [],
+        discount: discountAmount,
+        discountPercent: Number(discountPercent || 0),
+        paidAmount: paymentMethod === "credit" ? 0 : Number(paidAmount || 0),
+        paymentMethod
+      };
+      if (paymentMethod === "cheque") {
+        payload.chequeBank = chequeBank.trim();
+        payload.bankName = chequeBank.trim();
+        payload.chequeNo = chequeNo.trim();
+        payload.chequeDate = chequeDate;
+      }
+
       await api.post(
         `/api/orders/${selectedOrder._id}/deliver`,
-        {
-          items: deliveryItems.map((item) => ({
-            productId: item.productId,
-            quantity: item.quantity,
-            usedBatches: item.usedBatches || []
-          })),
-          returns: hasReturns ? returns : [],
-          discount: discountAmount,
-          paidAmount: paymentMethod === "credit" ? 0 : Number(paidAmount || 0),
-          paymentMethod
-        },
+        payload,
         { headers: authHeader }
       );
       await loadOrders();
@@ -1630,7 +1733,10 @@ const SalesHistoryPage = () => {
               className="w-full rounded-xl border border-slatewash px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-ink/10 focus:border-ink transition bg-white text-ink/75"
               type="date"
               value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
+              onChange={(e) => {
+                setShowAllTime(false);
+                setStartDate(e.target.value);
+              }}
             />
           </div>
 
@@ -1641,8 +1747,50 @@ const SalesHistoryPage = () => {
               className="w-full rounded-xl border border-slatewash px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-ink/10 focus:border-ink transition bg-white text-ink/75"
               type="date"
               value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
+              onChange={(e) => {
+                setShowAllTime(false);
+                setEndDate(e.target.value);
+              }}
             />
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slatewash/40 text-xs">
+          <span className="text-ink/60">
+            {showAllTime
+              ? "Showing all historical orders"
+              : `Showing orders from ${startDate || "start"} to ${endDate || "today"} (server-filtered)`}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setShowAllTime(false);
+                setStartDate(getDaysAgoDateString(30));
+                setEndDate(getLocalDateString());
+              }}
+              className={`rounded-lg px-3 py-1 text-xs font-bold transition ${
+                !showAllTime
+                  ? "bg-ink text-sand"
+                  : "border border-slatewash text-ink/70 hover:bg-slatewash/40"
+              }`}
+            >
+              Last 30 Days
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowAllTime(true);
+                setStartDate("");
+                setEndDate("");
+              }}
+              className={`rounded-lg px-3 py-1 text-xs font-bold transition ${
+                showAllTime
+                  ? "bg-ink text-sand"
+                  : "border border-slatewash text-ink/70 hover:bg-slatewash/40"
+              }`}
+            >
+              All Time
+            </button>
           </div>
         </div>
       </div>
@@ -2434,22 +2582,35 @@ const SalesHistoryPage = () => {
                 </div>
 
                 <div>
-                  <div className="text-sm font-semibold text-ink/70">Delivered Items</div>
+                  <div className="flex items-center justify-between">
+                    <div className="text-sm font-semibold text-ink/70">Delivered Items</div>
+                    {selectedOrder.stockReserved && (
+                      <span className="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
+                        Reserved Stock (Qty Locked — Edit Order to change)
+                      </span>
+                    )}
+                  </div>
                   <div className="mt-2 space-y-3">
                     {deliveryItems.map((item, index) => (
                       <div key={item.itemCode} className="rounded-2xl bg-slatewash/60 p-3">
                         <div className="font-semibold">{item.itemName}</div>
                         <div className="mt-2 grid gap-2 sm:grid-cols-2">
                           <input
-                            className="rounded-lg border border-slatewash px-3 py-2"
+                            className={`rounded-lg border border-slatewash px-3 py-2 ${
+                              selectedOrder.stockReserved ? "bg-slate-100 text-ink/60 cursor-not-allowed" : ""
+                            }`}
                             type="number"
                             min="1"
                             value={item.quantity}
-                            onChange={(event) =>
-                              updateDeliveryQty(index, Number(event.target.value))
-                            }
+                            disabled={Boolean(selectedOrder.stockReserved)}
+                            readOnly={Boolean(selectedOrder.stockReserved)}
+                            onChange={(event) => {
+                              if (!selectedOrder.stockReserved) {
+                                updateDeliveryQty(index, Number(event.target.value));
+                              }
+                            }}
                           />
-                          <div className="rounded-lg bg-white px-3 py-2 text-sm">
+                          <div className="rounded-lg bg-white px-3 py-2 text-sm font-semibold">
                             {formatCurrency(item.lineTotal)}
                           </div>
                         </div>
@@ -2645,6 +2806,46 @@ const SalesHistoryPage = () => {
                       {selectedOrder.customer && <option value="credit">Credit</option>}
                     </select>
                   </div>
+                  {paymentMethod === "cheque" && (
+                    <div className="grid gap-2 sm:grid-cols-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-3">
+                      <div>
+                        <label className="block text-[11px] font-bold text-ink/70 uppercase mb-1">
+                          Bank Name *
+                        </label>
+                        <input
+                          className="w-full rounded-lg border border-slatewash bg-white px-3 py-2 text-sm"
+                          placeholder="e.g. BOC / Peoples Bank"
+                          value={chequeBank}
+                          onChange={(e) => setChequeBank(e.target.value)}
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-ink/70 uppercase mb-1">
+                          Cheque No *
+                        </label>
+                        <input
+                          className="w-full rounded-lg border border-slatewash bg-white px-3 py-2 text-sm font-mono"
+                          placeholder="6-digit cheque no"
+                          value={chequeNo}
+                          onChange={(e) => setChequeNo(e.target.value)}
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-ink/70 uppercase mb-1">
+                          Cheque Date *
+                        </label>
+                        <input
+                          type="date"
+                          className="w-full rounded-lg border border-slatewash bg-white px-3 py-2 text-sm"
+                          value={chequeDate}
+                          onChange={(e) => setChequeDate(e.target.value)}
+                          required
+                        />
+                      </div>
+                    </div>
+                  )}
                   <div className="rounded-xl border border-slatewash bg-slatewash/50 px-3 py-2 text-xs text-ink/60">
                     {(() => {
                       const orderTotal = deliveryItems.reduce(

@@ -2,7 +2,33 @@ import { create } from "zustand";
 import { apiClient, onUnauthorized } from "../api/client";
 import { secureStorage } from "../services/secureStore";
 import { cacheManager } from "../database/cacheManager";
+import { queryClient } from "../services/queryClient";
 import { AuthResponse, User } from "../types";
+
+// Registered session cleanup callbacks (tripStore, cartStore, etc.) to avoid circular imports
+const sessionCleanupHandlers = new Set<() => void>();
+
+export const registerSessionCleanup = (handler: () => void): (() => void) => {
+  sessionCleanupHandlers.add(handler);
+  return () => {
+    sessionCleanupHandlers.delete(handler);
+  };
+};
+
+const runSessionCleanup = () => {
+  sessionCleanupHandlers.forEach((fn) => {
+    try {
+      fn();
+    } catch (err) {
+      console.warn("Session cleanup handler error:", err);
+    }
+  });
+  try {
+    queryClient.clear();
+  } catch (err) {
+    console.warn("QueryClient clear error:", err);
+  }
+};
 
 interface AuthState {
   user: User | null;
@@ -20,8 +46,13 @@ interface AuthState {
 }
 
 export const useAuthStore = create<AuthState>((set, get) => {
-  // Listen for 401s from the API client to auto-logout
+  // Listen for 401s from the API client to auto-logout and clear session state
   onUnauthorized(() => {
+    const currentUser = get().user;
+    if (currentUser?.id) {
+      cacheManager.clearUserCache(currentUser.id).catch(() => {});
+    }
+    runSessionCleanup();
     set({
       user: null,
       token: null,
@@ -181,7 +212,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
     logout: async () => {
       const currentUser = get().user;
       if (currentUser?.id) {
-        // Enforce account isolation by clearing this user's SQLite cached records
+        // Enforce account isolation by clearing this user's SQLite cached records (incl. active trip)
         try {
           await cacheManager.clearUserCache(currentUser.id);
         } catch (err) {
@@ -189,6 +220,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
         }
       }
 
+      runSessionCleanup();
       await secureStorage.clearAll();
       set({ user: null, token: null, error: null, isOfflineReadOnly: false });
     },

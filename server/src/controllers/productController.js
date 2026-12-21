@@ -195,13 +195,23 @@ const listProducts = async (req, res) => {
   return res.json(await attachBatchesToProducts(products));
 };
 
+const { escapeRegex } = require("../utils/regex");
+
 const searchProducts = async (req, res) => {
-  const q = (req.query.q || "").trim();
+  const q = String(req.query.q || "").trim();
   if (!q) {
     return res.json([]);
   }
 
-  const regex = new RegExp(q.split(" ").join("|"), "i");
+  const tokens = q
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((part) => escapeRegex(part));
+  if (tokens.length === 0) {
+    return res.json([]);
+  }
+
+  const regex = new RegExp(tokens.join("|"), "i");
   const filter = {
     $or: [
       { itemCode: regex },

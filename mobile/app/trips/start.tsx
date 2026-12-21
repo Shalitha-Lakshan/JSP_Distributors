@@ -186,7 +186,7 @@ export default function StartTripScreen() {
             )}
 
             <Button
-              title="Start Trip Session"
+              title="Start Trip Session (ගමන් වාරය අරඹන්න)"
               variant="primary"
               size="lg"
               loading={isLoading}
@@ -198,7 +198,7 @@ export default function StartTripScreen() {
 
           {/* Info Card */}
           <View style={styles.infoCard}>
-            <Text style={styles.infoTitle}>Business Rule Reminder</Text>
+            <Text style={styles.infoTitle}>Business Rule Reminder (වැදගත් උපදෙස්)</Text>
             <Text style={styles.infoBody}>
               • Every order, POS invoice, and payment received during your shift will automatically link to this trip.
               {"\n"}• At end of day, you must record road expenses and submit your collections for manager audit.

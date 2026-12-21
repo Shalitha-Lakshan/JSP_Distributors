@@ -8,6 +8,13 @@ const Return = require("../models/Return");
 const MonthlySalesSnapshot = require("../models/MonthlySalesSnapshot");
 const TripSession = require("../models/TripSession");
 const User = require("../models/User");
+const {
+  getSriLankaDateString,
+  getSriLankaMonthString,
+  getSriLankaDayBounds,
+  getSriLankaMonthBounds,
+  getRecentSriLankaMonths
+} = require("../utils/sriLankaDate");
 
 const getDailyClosing = async (req, res) => {
   try {
@@ -16,6 +23,15 @@ const getDailyClosing = async (req, res) => {
 
     if (tripIdParam) {
       activeTrip = await TripSession.findById(tripIdParam).populate("rep", "name");
+      if (
+        activeTrip &&
+        req.user?.role === "rep" &&
+        String(activeTrip.rep?._id || activeTrip.rep) !== String(req.user._id)
+      ) {
+        return res.status(403).json({
+          message: "Forbidden: You can only view daily closing reports for your own trips."
+        });
+      }
     } else if (req.user?.role === "rep") {
       activeTrip = await TripSession.findOne({
         rep: req.user._id,
@@ -61,8 +77,11 @@ const getDailyClosing = async (req, res) => {
       const saleReturns = sales.reduce((sum, s) => sum + (s.returnTotal || 0), 0);
       const discounts = sales.reduce((sum, s) => sum + (s.discount || 0), 0);
 
-      // 2. Returns summary (POS-time returns and standalone field returns)
-      const returnsDoc = await Return.find({ tripId: activeTrip._id });
+      // 2. Returns summary (POS-time returns and standalone field returns, excluding voided)
+      const returnsDoc = await Return.find({
+        tripId: activeTrip._id,
+        collectionStatus: { $ne: "voided" }
+      });
       const totalReturns = returnsDoc.length > 0
         ? returnsDoc.reduce((sum, r) => sum + (r.returnTotal || 0), 0)
         : saleReturns;
@@ -76,9 +95,11 @@ const getDailyClosing = async (req, res) => {
       });
       const totalOrders = orders.length;
 
-      // 4. Payments breakdown & Cheques list
-      const payments = await Payment.find({ tripId: activeTrip._id })
-        .populate("customer", "name");
+      // 4. Payments breakdown & Cheques list (exclude voided payments and bounced cheques from collected totals)
+      const payments = await Payment.find({
+        tripId: activeTrip._id,
+        status: { $ne: "voided" }
+      }).populate("customer", "name");
 
       let posCash = 0;
       let posCheque = 0;
@@ -91,6 +112,7 @@ const getDailyClosing = async (req, res) => {
       payments.forEach((p) => {
         const isCash = p.paymentMethod === "cash";
         const isCheque = p.paymentMethod === "cheque";
+        const isReturnedCheque = isCheque && p.chequeStatus === "returned";
         const amt = Number(p.amount) || 0;
 
         if (isCheque) {
@@ -100,9 +122,13 @@ const getDailyClosing = async (req, res) => {
             chequeNo: p.chequeNo || "-",
             bankName: p.bankName || "-",
             chequeDate: p.chequeDate,
+            chequeStatus: p.chequeStatus || "pending",
             amount: amt
           });
         }
+
+        // Bounced/returned cheques must NOT count toward collected revenue
+        if (isReturnedCheque) return;
 
         const firstAlloc = p.allocations?.[0];
         if (firstAlloc) {
@@ -173,15 +199,14 @@ const getDailyClosing = async (req, res) => {
     let monthStr = "";
 
     if (period === "monthly") {
-      monthStr = req.query.month || new Date().toISOString().slice(0, 7);
-      const [year, monthVal] = monthStr.split("-").map(Number);
-      start = new Date(year, monthVal - 1, 1);
-      end = new Date(year, monthVal, 1);
+      const bounds = getSriLankaMonthBounds(req.query.month);
+      monthStr = bounds.monthStr;
+      start = bounds.start;
+      end = bounds.nextMonthStart;
     } else {
-      const dateParam = req.query.date;
-      const date = dateParam ? new Date(dateParam) : new Date();
-      start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-      end = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
+      const bounds = getSriLankaDayBounds(req.query.date);
+      start = bounds.start;
+      end = bounds.nextDayStart;
     }
 
     const [summary] = await Sale.aggregate([
@@ -226,11 +251,13 @@ const getDailyClosing = async (req, res) => {
       return sum + (t.expenses || []).reduce((s, e) => s + e.amount, 0);
     }, 0);
 
-    // Sum cash and cheque collections from Payments
+    // Sum cash and cheque collections from Payments (excluding voided payments and bounced cheques)
     const collectionsAgg = await Payment.aggregate([
       {
         $match: {
-          createdAt: { $gte: start, $lt: end }
+          createdAt: { $gte: start, $lt: end },
+          status: { $ne: "voided" },
+          chequeStatus: { $ne: "returned" }
         }
       },
       {
@@ -273,7 +300,9 @@ const getDailyClosing = async (req, res) => {
       const paymentsByDay = await Payment.aggregate([
         {
           $match: {
-            createdAt: { $gte: start, $lt: end }
+            createdAt: { $gte: start, $lt: end },
+            status: { $ne: "voided" },
+            chequeStatus: { $ne: "returned" }
           }
         },
         {
@@ -378,9 +407,11 @@ const getMonthlySales = async (req, res) => {
   try {
     const monthsBack = Math.max(1, Math.min(Number(req.query.months || 12), 36));
 
-    // Build a date range: first day of (now - monthsBack) months through now
+    // Build a date range: first day of (now - monthsBack) months in Sri Lanka (+05:30) through now
     const now = new Date();
-    const rangeStart = new Date(now.getFullYear(), now.getMonth() - (monthsBack - 1), 1);
+    const recentMonths = getRecentSriLankaMonths(monthsBack, now);
+    const rangeStartMonthStr = recentMonths[0];
+    const rangeStart = getSriLankaMonthBounds(rangeStartMonthStr).start;
 
     // ── 1. Aggregate from live Sale collection ───────────────────────────
     const liveSalesAgg = await Sale.aggregate([
@@ -392,7 +423,7 @@ const getMonthlySales = async (req, res) => {
       },
       {
         $project: {
-          month: { $dateToString: { format: "%Y-%m", date: "$createdAt" } },
+          month: { $dateToString: { format: "%Y-%m", date: "$createdAt", timezone: "+05:30" } },
           netTotal: 1,
           saleProfit: {
             $subtract: [
@@ -437,7 +468,6 @@ const getMonthlySales = async (req, res) => {
     ]);
 
     // ── 2. Fetch archived snapshot records ──────────────────────────────
-    const rangeStartMonthStr = rangeStart.toISOString().slice(0, 7); // "YYYY-MM"
     const snapshots = await MonthlySalesSnapshot.find({
       month: { $gte: rangeStartMonthStr }
     });
@@ -446,11 +476,9 @@ const getMonthlySales = async (req, res) => {
     const merged = new Map();
 
     // Seed all months in range with zeros so the chart has a continuous x-axis
-    for (let i = 0; i < monthsBack; i++) {
-      const d = new Date(now.getFullYear(), now.getMonth() - (monthsBack - 1 - i), 1);
-      const key = d.toISOString().slice(0, 7);
+    recentMonths.forEach((key) => {
       merged.set(key, { month: key, revenue: 0, profit: 0, invoiceCount: 0 });
-    }
+    });
 
     // Add archived snapshot totals
     snapshots.forEach((snap) => {
@@ -506,22 +534,22 @@ const getManagerDashboard = async (req, res) => {
     let start, end;
 
     if (period === "monthly") {
-      const monthStr = req.query.month || now.toISOString().slice(0, 7); // "YYYY-MM"
-      const [year, monthVal] = monthStr.split("-").map(Number);
-      start = new Date(year, monthVal - 1, 1);
-      end = new Date(year, monthVal, 1);
+      const bounds = getSriLankaMonthBounds(req.query.month);
+      start = bounds.start;
+      end = bounds.nextMonthStart;
     } else if (period === "mtd") {
-      start = new Date(now.getFullYear(), now.getMonth(), 1);
-      end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      const monthBounds = getSriLankaMonthBounds(getSriLankaMonthString(now));
+      const todayBounds = getSriLankaDayBounds(getSriLankaDateString(now));
+      start = monthBounds.start;
+      end = todayBounds.nextDayStart;
     } else {
-      // Default to daily
-      const dateParam = req.query.date;
-      const date = dateParam ? new Date(dateParam) : now;
-      start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-      end = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
+      // Default to daily in Sri Lanka (+05:30)
+      const bounds = getSriLankaDayBounds(req.query.date);
+      start = bounds.start;
+      end = bounds.nextDayStart;
     }
 
-    const nearExpiryEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 30);
+    const nearExpiryEnd = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
 
     // B. Query TripSession Documents Matching Timeframe
     const trips = await TripSession.find({
@@ -536,14 +564,16 @@ const getManagerDashboard = async (req, res) => {
           tripId: { $in: tripIds },
           status: { $ne: "cancelled" }
         })
-          .select("orderTotal returnTotal netTotal dueAmount paymentStatus items returns invoiceNo customer cashier createdAt")
+          .select("orderTotal discount returnTotal netTotal dueAmount paymentStatus items returns invoiceNo customer cashier createdAt")
           .populate("customer", "name")
           .populate("cashier", "name")
       : [];
 
     const payments = tripIds.length > 0
       ? await Payment.find({
-          tripId: { $in: tripIds }
+          tripId: { $in: tripIds },
+          status: { $ne: "voided" },
+          chequeStatus: { $ne: "returned" }
         })
           .sort({ createdAt: -1 })
           .populate("customer", "name")
@@ -552,17 +582,19 @@ const getManagerDashboard = async (req, res) => {
 
     let grossSalesToday = 0;
     let returnsAdjustedToday = 0;
+    let discountsToday = 0;
     let creditBillsToday = 0;
 
     sales.forEach((sale) => {
       grossSalesToday += sale.orderTotal || 0;
       returnsAdjustedToday += sale.returnTotal || 0;
+      discountsToday += sale.discount || 0;
       if (sale.dueAmount > 0 && ["credit", "partial"].includes(sale.paymentStatus)) {
         creditBillsToday += sale.dueAmount;
       }
     });
 
-    const netSalesToday = grossSalesToday - returnsAdjustedToday;
+    const netSalesToday = Math.max(0, grossSalesToday - returnsAdjustedToday - discountsToday);
 
     // Calculations for the 5 definitive trip-linked indicators
     // 1. Total Sales Value
@@ -894,7 +926,13 @@ const getManagerDashboard = async (req, res) => {
     ]) : [];
 
     const paymentsByRepAgg = tripIds.length > 0 ? await Payment.aggregate([
-      { $match: { tripId: { $in: tripIds } } },
+      {
+        $match: {
+          tripId: { $in: tripIds },
+          status: { $ne: "voided" },
+          chequeStatus: { $ne: "returned" }
+        }
+      },
       {
         $group: {
           _id: "$receivedBy",

@@ -186,13 +186,83 @@ body {
 .dark .bg-gray-50   { background-color: #1e293b !important; }
 .dark .bg-gray-100  { background-color: #1e293b !important; }
 
-.dark .text-amber-700  { color: #fbbf24 !important; }
-.dark .text-emerald-700 { color: #34d399 !important; }
-.dark .text-red-700    { color: #f87171 !important; }
-.dark .text-teal-800   { color: #5eead4 !important; }
-.dark .text-blue-700   { color: #60a5fa !important; }
-.dark .text-rose-600, .dark .text-rose-700 { color: #fb7185 !important; }
-.dark .text-orange-700 { color: #fb923c !important; }
+/* Dark: 100-level status badges & pill tints */
+.dark .bg-amber-100   { background-color: rgb(146 64 14 / 0.38) !important; }
+.dark .bg-emerald-100 { background-color: rgb(6 95 70 / 0.38) !important; }
+.dark .bg-red-100     { background-color: rgb(153 27 27 / 0.38) !important; }
+.dark .bg-rose-100    { background-color: rgb(159 18 57 / 0.38) !important; }
+.dark .bg-blue-100    { background-color: rgb(30 64 175 / 0.38) !important; }
+.dark .bg-indigo-100  { background-color: rgb(55 48 163 / 0.38) !important; }
+.dark .bg-teal-100    { background-color: rgb(17 94 89 / 0.38) !important; }
+.dark .bg-orange-100  { background-color: rgb(154 52 18 / 0.38) !important; }
+.dark .bg-purple-100  { background-color: rgb(107 33 168 / 0.38) !important; }
+
+.dark .text-amber-700, .dark .text-amber-800     { color: #fcd34d !important; }
+.dark .text-emerald-700, .dark .text-emerald-800 { color: #34d399 !important; }
+.dark .text-red-700, .dark .text-red-800         { color: #fca5a5 !important; }
+.dark .text-teal-700, .dark .text-teal-800       { color: #5eead4 !important; }
+.dark .text-blue-700, .dark .text-blue-800       { color: #93c5fd !important; }
+.dark .text-indigo-700, .dark .text-indigo-800, .dark .text-indigo-900 { color: #a5b4fc !important; }
+.dark .text-rose-600, .dark .text-rose-700       { color: #fda4af !important; }
+.dark .text-orange-700 { color: #fdba74 !important; }
+
+/* Dark: Recharts readability */
+.dark .recharts-cartesian-axis-tick-value,
+.dark .recharts-text {
+  fill: #cbd5e1 !important;
+}
+.dark .recharts-cartesian-grid line {
+  stroke: #334155 !important;
+}
+.dark .recharts-default-tooltip {
+  background-color: #0f172a !important;
+  border-color: #334155 !important;
+  color: #f1f5f9 !important;
+}
+
+/* Force crisp white paper & dark ink on printable PO / SRI document modals even in Dark Mode */
+.dark .print-document-sheet {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+.dark .print-document-sheet .text-ink,
+.dark .print-document-sheet h1,
+.dark .print-document-sheet h2,
+.dark .print-document-sheet h3,
+.dark .print-document-sheet strong {
+  color: #0f172a !important;
+}
+.dark .print-document-sheet .text-ink\/70,
+.dark .print-document-sheet .text-ink\/60,
+.dark .print-document-sheet .text-ink\/50,
+.dark .print-document-sheet .text-slate-700,
+.dark .print-document-sheet .text-slate-600 {
+  color: #334155 !important;
+}
+.dark .print-document-sheet table {
+  color: #0f172a !important;
+}
+.dark .print-document-sheet th {
+  background-color: #f1f5f9 !important;
+  color: #0f172a !important;
+  border-color: #0f172a !important;
+}
+.dark .print-document-sheet td {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+.dark .print-document-sheet .bg-slatewash\/40,
+.dark .print-document-sheet .bg-slatewash\/30 {
+  background-color: #f1f5f9 !important;
+}
+.dark .print-document-sheet .border-ink {
+  border-color: #0f172a !important;
+}
+.dark .print-document-sheet .border-slatewash {
+  border-color: #cbd5e1 !important;
+}
 
 /* ─── Dark: Gradient placeholders (chart area placeholder) ──────────────── */
 .dark .from-amber-200\/40 { --tw-gradient-from: rgb(217 119 6 / 0.15) !important; }
@@ -306,13 +376,9 @@ main {
     max-width: calc(100vw - 1.5rem) !important;
   }
 
-  /* Dialog-style absolute/fixed panels */
-  [class*="absolute"][class*="rounded"],
-  [class*="fixed"][class*="rounded"] {
-    left: 0.75rem !important;
-    right: 0.75rem !important;
-    min-width: unset !important;
-    width: auto !important;
+  /* Centered fixed dialog panels only (never stretch corner icons/badges) */
+  [role="dialog"] {
+    max-width: calc(100vw - 1.5rem) !important;
   }
 }
 

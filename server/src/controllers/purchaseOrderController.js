@@ -364,9 +364,11 @@ exports.receiveRequisition = async (req, res) => {
     }
 
     const effectiveReceivedDate = receivedDate ? new Date(receivedDate) : new Date();
-    const createdBatches = [];
-    let receivedTotalAmount = 0;
+
+    // Step 1: Validate ALL PO items and products BEFORE mutating any database documents
+    const preparedItems = [];
     let totalReceivedUnits = 0;
+    let receivedTotalAmount = 0;
 
     for (let idx = 0; idx < po.items.length; idx++) {
       const poItem = po.items[idx];
@@ -405,40 +407,23 @@ exports.receiveRequisition = async (req, res) => {
           : poItem.expiryDate
           ? new Date(poItem.expiryDate)
           : undefined;
+      const validExpiry =
+        expiryDateVal && !Number.isNaN(expiryDateVal.getTime()) ? expiryDateVal : undefined;
 
-      poItem.receivedQty = receivedQty;
-      poItem.unitBillingPrice = billingPrice;
-      poItem.unitSellingPrice = sellingPrice;
-      poItem.lineTotal = round2(receivedQty * billingPrice);
-      if (expiryDateVal && !Number.isNaN(expiryDateVal.getTime())) {
-        poItem.expiryDate = expiryDateVal;
-      }
-
-      receivedTotalAmount = round2(receivedTotalAmount + poItem.lineTotal);
+      const lineTotal = round2(receivedQty * billingPrice);
+      receivedTotalAmount = round2(receivedTotalAmount + lineTotal);
       totalReceivedUnits += receivedQty;
 
-      if (receivedQty > 0) {
-        const batchNo = `B-${po.poNo}-${poItem.itemCode}-${idx + 1}`;
-        const batch = await StockBatch.create({
-          productId: product._id,
-          batchNo,
-          billingPrice,
-          sellingPrice,
-          quantity: receivedQty,
-          remainingQty: receivedQty,
-          expiryDate: expiryDateVal && !Number.isNaN(expiryDateVal.getTime()) ? expiryDateVal : undefined,
-          receivedDate: effectiveReceivedDate,
-          createdBy: req.user?._id
-        });
-
-        poItem.createdBatchId = batch._id;
-        createdBatches.push(batch);
-
-        product.totalStock += receivedQty;
-        if (billingPrice > 0) product.currentBillingPrice = billingPrice;
-        if (sellingPrice > 0) product.currentSellingPrice = sellingPrice;
-        await product.save();
-      }
+      preparedItems.push({
+        idx,
+        poItem,
+        product,
+        receivedQty,
+        billingPrice,
+        sellingPrice,
+        validExpiry,
+        lineTotal
+      });
     }
 
     if (totalReceivedUnits <= 0) {
@@ -447,18 +432,102 @@ exports.receiveRequisition = async (req, res) => {
       });
     }
 
-    po.status = "received";
-    po.receivedAt = effectiveReceivedDate;
-    po.receivedBy = req.user?._id;
-    po.totalAmount = receivedTotalAmount;
-    if (!po.sentAt) po.sentAt = effectiveReceivedDate;
-    if (notes !== undefined && String(notes).trim()) {
-      po.notes = po.notes ? `${po.notes} | Received: ${String(notes).trim()}` : String(notes).trim();
+    // Step 2: Atomic state lock to prevent duplicate concurrent PO stock intake
+    const lockedPo = await PurchaseOrder.findOneAndUpdate(
+      {
+        _id: po._id,
+        status: { $nin: ["received", "cancelled"] },
+        receivingInProgress: { $ne: true }
+      },
+      { $set: { receivingInProgress: true } },
+      { new: true }
+    );
+
+    if (!lockedPo) {
+      return res.status(409).json({
+        message: "This stock order is already being received or has already been received."
+      });
     }
 
-    await po.save();
+    // Step 3: Create FIFO batches and increment Product.totalStock atomically with full rollback on error
+    const createdBatches = [];
+    const appliedProductIncrements = [];
 
-    const populated = await PurchaseOrder.findById(po._id)
+    try {
+      for (const entry of preparedItems) {
+        const { idx, product, receivedQty, billingPrice, sellingPrice, validExpiry, lineTotal } = entry;
+        const targetItem = lockedPo.items[idx];
+        targetItem.receivedQty = receivedQty;
+        targetItem.unitBillingPrice = billingPrice;
+        targetItem.unitSellingPrice = sellingPrice;
+        targetItem.lineTotal = lineTotal;
+        if (validExpiry) {
+          targetItem.expiryDate = validExpiry;
+        }
+
+        if (receivedQty > 0) {
+          const batchNo = `B-${lockedPo.poNo}-${targetItem.itemCode}-${idx + 1}`;
+          const batch = await StockBatch.create({
+            productId: product._id,
+            batchNo,
+            billingPrice,
+            sellingPrice,
+            quantity: receivedQty,
+            remainingQty: receivedQty,
+            expiryDate: validExpiry,
+            receivedDate: effectiveReceivedDate,
+            createdBy: req.user?._id
+          });
+
+          targetItem.createdBatchId = batch._id;
+          createdBatches.push(batch);
+
+          const priceUpdates = {};
+          if (billingPrice > 0) priceUpdates.currentBillingPrice = billingPrice;
+          if (sellingPrice > 0) priceUpdates.currentSellingPrice = sellingPrice;
+
+          await Product.findByIdAndUpdate(product._id, {
+            $inc: { totalStock: receivedQty },
+            ...(Object.keys(priceUpdates).length > 0 ? { $set: priceUpdates } : {})
+          });
+          appliedProductIncrements.push({ productId: product._id, qty: receivedQty });
+        }
+      }
+
+      lockedPo.status = "received";
+      lockedPo.receivingInProgress = false;
+      lockedPo.receivedAt = effectiveReceivedDate;
+      lockedPo.receivedBy = req.user?._id;
+      lockedPo.totalAmount = receivedTotalAmount;
+      if (!lockedPo.sentAt) lockedPo.sentAt = effectiveReceivedDate;
+      if (notes !== undefined && String(notes).trim()) {
+        lockedPo.notes = lockedPo.notes
+          ? `${lockedPo.notes} | Received: ${String(notes).trim()}`
+          : String(notes).trim();
+      }
+
+      await lockedPo.save();
+    } catch (intakeErr) {
+      // Roll back created batches, product increments, and release lock
+      for (const inc of appliedProductIncrements) {
+        try {
+          await Product.findByIdAndUpdate(inc.productId, { $inc: { totalStock: -inc.qty } });
+        } catch {}
+      }
+      if (createdBatches.length > 0) {
+        try {
+          await StockBatch.deleteMany({ _id: { $in: createdBatches.map((b) => b._id) } });
+        } catch {}
+      }
+      try {
+        await PurchaseOrder.findByIdAndUpdate(lockedPo._id, {
+          $set: { receivingInProgress: false }
+        });
+      } catch {}
+      throw intakeErr;
+    }
+
+    const populated = await PurchaseOrder.findById(lockedPo._id)
       .populate("createdBy", "name email")
       .populate("receivedBy", "name email")
       .populate("items.productId", "displayName variant totalStock currentBillingPrice currentSellingPrice");
